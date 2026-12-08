@@ -226,8 +226,28 @@ private:
      * @return 是否匹配
      */
     static bool matchesShortcut(const QKeyEvent* keyEvent, const QKeySequence& sequence);
+
     /**
-     * 切换查找模式，如果开启查找，将提示控件设置到当前激活顶级窗口位置和大小
+     * 获取当前鼠标位置下的控件（优先检查当前打开的Popup窗口）
+     * @return 命中的控件指针，未命中返回nullptr
+     */
+    QWidget* widgetUnderCursor() const;
+
+    /**
+     * 获取当前应附着遮罩层的顶层宿主窗口（支持Popup与普通窗口）
+     * @param excluded 排除的窗口指针（如正在关闭/隐藏的窗口）
+     * @return 顶层宿主窗口指针
+     */
+    QWidget* currentHostWindow(const QObject* excluded = nullptr) const;
+
+    /**
+     * 将遮罩层附着并同步到指定顶层宿主窗口
+     * @param hostWindow 顶层宿主窗口
+     */
+    void attachMaskToWindow(QWidget* hostWindow) const;
+
+    /**
+     * 切换查找模式，如果开启查找，将提示控件设置到当前宿主顶层窗口位置和大小
      */
     void switchFindMode();
 
@@ -237,20 +257,22 @@ private:
     void setFocusWidget() const;
 
     /**
-     * 窗口发生移动和大小变化，重新设置提示控件大小
+     * 宿主窗口发生移动和大小变化时，重新设置提示控件大小
+     * @param receiver 发生变化的窗口对象
      */
-    void resizeMaskWidget() const;
+    void resizeMaskWidget(QObject* receiver) const;
 
     /**
-     * 如果当前窗口关闭，提示控件清除标记
-     * @param receiver
+     * 如果当前宿主窗口关闭或隐藏，清除标记并回退到其他可见宿主窗口
+     * @param receiver 关闭或隐藏的窗口对象
      */
     void testActiveWindowClosed(QObject* receiver) const;
 
     /**
-     * 激活窗口发生变化，重置提示控件位置
+     * 顶层窗口显示或激活变化时，重置提示控件位置并保持置顶
+     * @param receiver 触发事件的窗口对象
      */
-    void testActiveWindowChanged() const;
+    void testActiveWindowChanged(QObject* receiver = nullptr) const;
 };
 
 inline ObjectFinderMaskWidget::ObjectFinderMaskWidget(QWidget* parent)
@@ -261,8 +283,9 @@ inline ObjectFinderMaskWidget::ObjectFinderMaskWidget(QWidget* parent)
     , lastCopiedTime(0)
     , lastCopiedTag(nullptr)
 {
-    //Tool类型 + 无边框 + 透明 + 置顶显示 + 鼠标事件穿透
-    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+    //Tool类型 + 无边框 + 透明 + 置顶显示 + 不抢焦点 + 鼠标事件穿透
+    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
+    setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_AlwaysStackOnTop);
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -294,6 +317,9 @@ inline bool ObjectFinderMaskWidget::targetRectInActiveWindow(const QPointer<QObj
         return false;
     }
     if (const auto* widget = qobject_cast<const QWidget*>(target.data())) {
+        if (widget->window() != activeWindow) {
+            return false;
+        }
         const QPointF topLeft(widget->mapTo(activeWindow, QPoint(0, 0)));
         rect = QRectF(widget->rect());
         rect.moveTopLeft(topLeft);
@@ -301,7 +327,7 @@ inline bool ObjectFinderMaskWidget::targetRectInActiveWindow(const QPointer<QObj
     }
     if (const auto* layout = qobject_cast<const QLayout*>(target.data())) {
         QWidget* owner = layout->parentWidget();
-        if (owner == nullptr) {
+        if (owner == nullptr || owner->window() != activeWindow) {
             return false;
         }
         const QRect layoutGeo = layout->geometry();
@@ -754,20 +780,11 @@ inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRe
 }
 
 inline bool ObjectFinderMaskWidget::isActiveWindowChild(const QPointer<QObject>& target) const {
-    QWidget* parent = ownerWidgetOf(target);
-    if (parent == nullptr || activeWindow.isNull()) {
+    QWidget* owner = ownerWidgetOf(target);
+    if (owner == nullptr || activeWindow.isNull()) {
         return false;
     }
-    if (parent == activeWindow) {
-        return true;
-    }
-    while (parent->parentWidget() != nullptr) {
-        parent = parent->parentWidget();
-        if (parent == activeWindow) {
-            return true;
-        }
-    }
-    return false;
+    return owner->window() == activeWindow;
 }
 
 inline void ObjectFinderMaskWidget::objectNameCopyToClipboard() {
@@ -912,7 +929,12 @@ inline bool ObjectFinderApplication::matchesShortcut(const QKeyEvent* keyEvent, 
 }
 
 inline bool ObjectFinderApplication::notify(QObject* receiver, QEvent* e) {
-    if (e->type() == QEvent::KeyPress) {
+    if (maskWidget.isNull()) {
+        return QApplication::notify(receiver, e);
+    }
+
+    const QEvent::Type eventType = e->type();
+    if (eventType == QEvent::KeyPress) {
         auto keyEvent = dynamic_cast<QKeyEvent*>(e);
 
         //检查是否激活快捷键
@@ -927,87 +949,174 @@ inline bool ObjectFinderApplication::notify(QObject* receiver, QEvent* e) {
                 Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
             if (keyEvent->key() == Qt::Key_C && (keyEvent->modifiers() & relevantMask) == Qt::ControlModifier) {
                 maskWidget->objectNameCopyToClipboard();
-            } else {
-                if (keyEvent->key() == Qt::Key_Alt) {
-                    maskWidget->pinToCompare(true);
-                }
-
-                if (matchesShortcut(keyEvent, parentSwitchShortcut) && !keyEvent->isAutoRepeat()) {
-                    maskWidget->switchToParent();
-                    return true;
-                }
+                return true;
             }
-        }
-
-    } else if (e->type() == QEvent::KeyRelease) {
-        auto keyEvent = dynamic_cast<QKeyEvent*>(e);
-        if (findObjectMode) {
             if (keyEvent->key() == Qt::Key_Alt) {
-                maskWidget->pinToCompare(false);
+                maskWidget->pinToCompare(true);
+                return true;
+            }
+            if (matchesShortcut(keyEvent, parentSwitchShortcut) && !keyEvent->isAutoRepeat()) {
+                maskWidget->switchToParent();
+                return true;
             }
         }
 
-    } else {
-        if (findObjectMode) { //检查窗口和鼠标事件
-            if (e->type() == QEvent::MouseMove) {
-                setFocusWidget();
-            } else if (e->type() == QEvent::Move || e->type() == QEvent::Resize) {
-                resizeMaskWidget();
-            } else if (e->type() == QEvent::Close) {
-                testActiveWindowClosed(receiver);
-            } else if (e->type() == QEvent::ActivationChange) {
-                testActiveWindowChanged();
+    } else if (eventType == QEvent::KeyRelease) {
+        auto keyEvent = dynamic_cast<QKeyEvent*>(e);
+        if (findObjectMode && keyEvent->key() == Qt::Key_Alt) {
+            maskWidget->pinToCompare(false);
+            return true;
+        }
+    }
+
+    const bool handled = QApplication::notify(receiver, e);
+
+    if (findObjectMode && !maskWidget.isNull() && receiver != maskWidget) { //在事件分发完成后同步窗口和悬停状态
+        if (eventType == QEvent::MouseMove || eventType == QEvent::HoverMove) {
+            setFocusWidget();
+        } else if (eventType == QEvent::Move || eventType == QEvent::Resize) {
+            resizeMaskWidget(receiver);
+        } else if (eventType == QEvent::Hide || eventType == QEvent::Close) {
+            testActiveWindowClosed(receiver);
+        } else if (eventType == QEvent::Show) {
+            testActiveWindowChanged(receiver);
+        } else if (eventType == QEvent::ActivationChange) {
+            testActiveWindowChanged();
+        }
+    }
+    return handled;
+}
+
+inline QWidget* ObjectFinderApplication::widgetUnderCursor() const {
+    const QPoint globalPos = QCursor::pos();
+    if (QWidget* popup = activePopupWidget()) {
+        if (popup != maskWidget && popup->isVisible()) {
+            const QPoint localPos = popup->mapFromGlobal(globalPos);
+            if (popup->rect().contains(localPos)) {
+                QWidget* child = popup->childAt(localPos);
+                return child != nullptr ? child : popup;
             }
         }
     }
-    return QApplication::notify(receiver, e);
+    QWidget* target = widgetAt(globalPos);
+    if (target == maskWidget) {
+        return nullptr;
+    }
+    return target;
+}
+
+inline QWidget* ObjectFinderApplication::currentHostWindow(const QObject* excluded) const {
+    if (QWidget* hovered = widgetUnderCursor()) {
+        QWidget* hoveredWindow = hovered->window();
+        if (hoveredWindow != nullptr && hoveredWindow != maskWidget && hoveredWindow != excluded && hoveredWindow->isVisible()) {
+            return hoveredWindow;
+        }
+    }
+    if (QWidget* popup = activePopupWidget()) {
+        if (popup != maskWidget && popup != excluded && popup->isVisible()) {
+            return popup;
+        }
+    }
+    if (QWidget* active = activeWindow()) {
+        if (active != maskWidget && active != excluded && active->isVisible()) {
+            return active;
+        }
+    }
+    return nullptr;
+}
+
+inline void ObjectFinderApplication::attachMaskToWindow(QWidget* hostWindow) const {
+    if (hostWindow == nullptr || hostWindow == maskWidget || !hostWindow->isVisible()) {
+        return;
+    }
+    const bool windowChanged = (maskWidget->activeWindow != hostWindow);
+    if (windowChanged) {
+        maskWidget->activeWindow = hostWindow;
+        maskWidget->targetObject = nullptr;
+        maskWidget->compareTargetObject = nullptr;
+    }
+    const QRect targetGeo(hostWindow->mapToGlobal(QPoint(0, 0)), hostWindow->size());
+    if (maskWidget->geometry() != targetGeo) {
+        maskWidget->setGeometry(targetGeo);
+    }
+    if (findObjectMode) {
+        if (!maskWidget->isVisible()) {
+            maskWidget->show();
+        }
+        if (windowChanged ||
+            hostWindow->windowFlags().testFlag(Qt::WindowStaysOnTopHint) ||
+            hostWindow->windowFlags().testFlag(Qt::Popup)) {
+            maskWidget->raise(); //Popup或置顶窗口打开/切换时，拉起遮罩层到顶层
+        }
+    }
 }
 
 inline void ObjectFinderApplication::switchFindMode() {
     findObjectMode = !findObjectMode;
 
-    if (findObjectMode) {
-        auto curWidget = activeWindow();
-        maskWidget->activeWindow = curWidget;
-        if (curWidget != nullptr) {
-            maskWidget->setGeometry(curWidget->geometry()); //设置标记控件到当前主窗口大小
-        }
-    }
     maskWidget->targetObject = nullptr; //清除焦点对象
     maskWidget->compareTargetObject = nullptr; //清除比较对象
-    maskWidget->setVisible(findObjectMode);
+    if (findObjectMode) {
+        if (QWidget* hostWindow = currentHostWindow()) {
+            attachMaskToWindow(hostWindow);
+            setFocusWidget();
+        } else {
+            maskWidget->activeWindow = nullptr;
+            maskWidget->hide();
+        }
+    } else {
+        maskWidget->hide();
+    }
 }
 
 inline void ObjectFinderApplication::setFocusWidget() const {
-    QPointer<QObject> target = widgetAt(QCursor::pos());
-    if (maskWidget->isActiveWindowChild(target)) {
+    QWidget* target = widgetUnderCursor();
+    if (target == nullptr) {
+        return;
+    }
+    QWidget* hostWindow = target->window();
+    if (hostWindow == nullptr || hostWindow == maskWidget || !hostWindow->isVisible()) {
+        return;
+    }
+    if (maskWidget->activeWindow != hostWindow) {
+        attachMaskToWindow(hostWindow);
+    }
+    if (maskWidget->isActiveWindowChild(target) && maskWidget->targetObject != target) {
         maskWidget->targetObject = target;
         maskWidget->update();
     }
 }
 
-inline void ObjectFinderApplication::resizeMaskWidget() const {
-    auto curWidget = activeWindow();
-    if (curWidget != nullptr) {
-        maskWidget->setGeometry(curWidget->geometry());
+inline void ObjectFinderApplication::resizeMaskWidget(QObject* receiver) const {
+    if (maskWidget->activeWindow.isNull() || receiver != maskWidget->activeWindow) {
+        return;
     }
+    attachMaskToWindow(maskWidget->activeWindow);
 }
 
 inline void ObjectFinderApplication::testActiveWindowClosed(QObject* receiver) const {
-    if (receiver == maskWidget->activeWindow) {
-        maskWidget->targetObject = nullptr;
-        maskWidget->compareTargetObject = nullptr;
-        maskWidget->update();
+    if (receiver != maskWidget->activeWindow) {
+        return;
+    }
+    maskWidget->targetObject = nullptr;
+    maskWidget->compareTargetObject = nullptr;
+    if (QWidget* fallbackWindow = currentHostWindow(receiver)) {
+        attachMaskToWindow(fallbackWindow);
+        setFocusWidget();
+    } else {
+        maskWidget->activeWindow = nullptr;
+        maskWidget->hide();
     }
 }
 
-inline void ObjectFinderApplication::testActiveWindowChanged() const {
-    auto curWidget = activeWindow();
-    if (curWidget != nullptr && curWidget->objectName() != maskWidget->objectName()) {
-        maskWidget->activeWindow = curWidget;
-        maskWidget->setGeometry(curWidget->geometry());
-        if (curWidget->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
-            maskWidget->raise(); //提示窗口具有置顶属性，再次拉起提示控件到顶层
-        }
+inline void ObjectFinderApplication::testActiveWindowChanged(QObject* receiver) const {
+    auto* receiverWidget = qobject_cast<QWidget*>(receiver);
+    if (receiverWidget != nullptr && receiverWidget != maskWidget && receiverWidget->isWindow() && receiverWidget->isVisible()) {
+        attachMaskToWindow(receiverWidget);
+        setFocusWidget();
+        return;
+    }
+    if (QWidget* hostWindow = currentHostWindow()) {
+        attachMaskToWindow(hostWindow);
     }
 }

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>PopupWidget</class>
+ <widget class="QWidget" name="PopupWidget">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>260</width>
+    <height>130</height>
+   </rect>
+  </property>
+  <property name="styleSheet">
+   <string notr="true">QWidget#PopupWidget {
+    background: #2d2d30;
+    border: 1px solid #686868;
+}
+QLabel {
+    color: #e0e0e0;
+}</string>
+  </property>
+  <layout class="QVBoxLayout" name="popupMainLayout">
+   <item>
+    <widget class="QLabel" name="popupTitleLabel">
+     <property name="text">
+      <string>Popup Window</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLineEdit" name="popupLineEdit">
+     <property name="placeholderText">
+      <string>Input in popup...</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="popupButtonLayout">
+     <item>
+      <widget class="QPushButton" name="popupConfirmButton">
+       <property name="text">
+        <string>Confirm</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="popupCancelButton">
+       <property name="text">
+        <string>Cancel</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
