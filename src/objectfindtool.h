@@ -7,6 +7,8 @@
 #include <QEvent>
 #include <QFontMetricsF>
 #include <QKeyEvent>
+#include <QKeySequence>
+#include <QLayout>
 #include <QMetaObject>
 #include <QPainter>
 #include <QPen>
@@ -30,12 +32,12 @@ protected:
 
 private:
     QPointer<QWidget> activeWindow; //当前激活窗口
-    QPointer<QWidget> targetWidget; //当前焦点控件
-    QPointer<QWidget> compareTargetWidget; //用于位置比较的控件
+    QPointer<QObject> targetObject; //当前焦点对象（控件或布局）
+    QPointer<QObject> compareTargetObject; //用于位置比较的对象（控件或布局）
     QColor displayColor; //提示信息显示颜色
 
     qint64 lastCopiedTime; //最后进行objectName复制的时间戳
-    QPointer<QWidget> lastCopiedTag; //最后进行objectName复制的控件对象
+    QPointer<QObject> lastCopiedTag; //最后进行objectName复制的对象
 
     friend class ObjectFinderApplication;
 
@@ -45,6 +47,36 @@ private:
      * @return 缩放比（至少为1.0）
      */
     qreal pixelRatio() const;
+
+    /**
+     * 获取目标对象对应的线条样式（控件用点线，布局用虚线）
+     * @param target 目标对象
+     * @return 线条样式
+     */
+    Qt::PenStyle targetPenStyle(const QPointer<QObject>& target) const;
+
+    /**
+     * 获取目标对象所属的控件（控件返回自身，布局返回其宿主控件）
+     * @param target 目标对象
+     * @return 所属控件指针
+     */
+    QWidget* ownerWidgetOf(const QPointer<QObject>& target) const;
+
+    /**
+     * 获取目标对象在当前激活窗口坐标系中的矩形区域
+     * @param target 目标对象
+     * @param rect 输出矩形区域
+     * @return 是否成功获取
+     */
+    bool targetRectInActiveWindow(const QPointer<QObject>& target, QRectF& rect) const;
+
+    /**
+     * 递归查找直接包含指定控件的最内层布局
+     * @param layout 起始布局
+     * @param widget 目标控件
+     * @return 包含该控件的布局指针，未找到返回nullptr
+     */
+    QLayout* findContainingLayout(QLayout* layout, const QWidget* widget) const;
 
     /**
      * 创建与DPI适配的1物理像素画笔
@@ -117,25 +149,26 @@ private:
     void drawDistanceLine(QPainter& painter, const QLineF& line, Qt::Orientation orientation) const;
 
     /**
-     * 检查是否是当前激活窗口的子控件
-     * @return 顶级父控件对象指针
+     * 检查目标对象是否属于当前激活窗口
+     * @param target 目标对象
+     * @return 是否属于当前激活窗口
      */
-    bool isActiveWindowChild(const QPointer<QWidget>& target) const;
+    bool isActiveWindowChild(const QPointer<QObject>& target) const;
 
     /**
-     * 复制焦点控件对象名到粘贴板，并刷新提示信息
+     * 复制焦点对象名到粘贴板，并刷新提示信息
      */
     void objectNameCopyToClipboard();
 
     /**
-     * 固定当前焦点控件位置，用于比较下一个控件的相对位置
+     * 固定当前焦点对象位置，用于比较下一个对象的相对位置
      */
     void pinToCompare(bool toPin);
 
     /**
-     * 切换当前焦点控件到父控件
+     * 切换当前焦点对象到父布局或父控件
      */
-    void switchToParentWidget();
+    void switchToParent();
 };
 
 /**
@@ -143,8 +176,32 @@ private:
  */
 class ObjectFinderApplication : public QApplication {
 public:
-    explicit ObjectFinderApplication(int& argc, char** argv, const Qt::Key& shortcut = Qt::Key_F2, const QColor& color = Qt::red);
+    explicit ObjectFinderApplication(int& argc, char** argv, const QKeySequence& shortcut = QKeySequence(Qt::Key_F2), const QColor& color = Qt::red);
     ~ObjectFinderApplication() override;
+
+    /**
+     * 设置开启/关闭查找模式的快捷键（支持单键与组合键）
+     * @param shortcut 快捷键序列（默认为F2，传入空QKeySequence可禁用）
+     */
+    void setShortcut(const QKeySequence& shortcut);
+
+    /**
+     * 获取当前开启/关闭查找模式的快捷键
+     * @return 快捷键序列
+     */
+    QKeySequence shortcut() const;
+
+    /**
+     * 设置切换到父对象的快捷键（支持单键、单独修饰键与组合键）
+     * @param shortcut 快捷键序列（默认为Shift，传入空QKeySequence可禁用）
+     */
+    void setParentShortcut(const QKeySequence& shortcut);
+
+    /**
+     * 获取当前切换到父对象的快捷键
+     * @return 快捷键序列
+     */
+    QKeySequence parentShortcut() const;
 
 protected:
     bool notify(QObject*, QEvent*) override;
@@ -157,9 +214,18 @@ private:
 
     bool findObjectMode; //是否开启了查找模式
 
-    Qt::Key shortcut; //查找模式开启快捷键
+    QKeySequence activateShortcut; //查找模式开启快捷键
+
+    QKeySequence parentSwitchShortcut; //切换父对象快捷键
 
 private:
+    /**
+     * 判断按键事件是否匹配指定快捷键（兼容单键、组合键与单独修饰键）
+     * @param keyEvent 按键事件
+     * @param sequence 目标快捷键序列
+     * @return 是否匹配
+     */
+    static bool matchesShortcut(const QKeyEvent* keyEvent, const QKeySequence& sequence);
     /**
      * 切换查找模式，如果开启查找，将提示控件设置到当前激活顶级窗口位置和大小
      */
@@ -190,8 +256,8 @@ private:
 inline ObjectFinderMaskWidget::ObjectFinderMaskWidget(QWidget* parent)
     : QWidget(parent)
     , activeWindow(nullptr)
-    , targetWidget(nullptr)
-    , compareTargetWidget(nullptr)
+    , targetObject(nullptr)
+    , compareTargetObject(nullptr)
     , lastCopiedTime(0)
     , lastCopiedTag(nullptr)
 {
@@ -204,6 +270,68 @@ inline ObjectFinderMaskWidget::ObjectFinderMaskWidget(QWidget* parent)
 
 inline qreal ObjectFinderMaskWidget::pixelRatio() const {
     return qMax<qreal>(1.0, devicePixelRatioF());
+}
+
+inline Qt::PenStyle ObjectFinderMaskWidget::targetPenStyle(const QPointer<QObject>& target) const {
+    return qobject_cast<const QLayout*>(target.data()) != nullptr ? Qt::DashLine : Qt::DotLine;
+}
+
+inline QWidget* ObjectFinderMaskWidget::ownerWidgetOf(const QPointer<QObject>& target) const {
+    if (target.isNull()) {
+        return nullptr;
+    }
+    if (auto* widget = qobject_cast<QWidget*>(target.data())) {
+        return widget;
+    }
+    if (auto* layout = qobject_cast<QLayout*>(target.data())) {
+        return layout->parentWidget();
+    }
+    return nullptr;
+}
+
+inline bool ObjectFinderMaskWidget::targetRectInActiveWindow(const QPointer<QObject>& target, QRectF& rect) const {
+    if (target.isNull() || activeWindow.isNull()) {
+        return false;
+    }
+    if (const auto* widget = qobject_cast<const QWidget*>(target.data())) {
+        const QPointF topLeft(widget->mapTo(activeWindow, QPoint(0, 0)));
+        rect = QRectF(widget->rect());
+        rect.moveTopLeft(topLeft);
+        return true;
+    }
+    if (const auto* layout = qobject_cast<const QLayout*>(target.data())) {
+        QWidget* owner = layout->parentWidget();
+        if (owner == nullptr) {
+            return false;
+        }
+        const QRect layoutGeo = layout->geometry();
+        const QPointF topLeft(owner->mapTo(activeWindow, layoutGeo.topLeft()));
+        rect = QRectF(topLeft, QSizeF(layoutGeo.size()));
+        return true;
+    }
+    return false;
+}
+
+inline QLayout* ObjectFinderMaskWidget::findContainingLayout(QLayout* layout, const QWidget* widget) const {
+    if (layout == nullptr || widget == nullptr) {
+        return nullptr;
+    }
+    const int count = layout->count();
+    for (int i = 0; i < count; ++i) {
+        QLayoutItem* item = layout->itemAt(i);
+        if (item == nullptr) {
+            continue;
+        }
+        if (item->widget() == widget) {
+            return layout;
+        }
+        if (QLayout* childLayout = item->layout()) {
+            if (QLayout* found = findContainingLayout(childLayout, widget)) {
+                return found;
+            }
+        }
+    }
+    return nullptr;
 }
 
 inline QPen ObjectFinderMaskWidget::createCosmeticPen(Qt::PenStyle style) const {
@@ -273,35 +401,41 @@ inline void ObjectFinderMaskWidget::paintEvent(QPaintEvent* event) {
     Q_UNUSED(event);
     QPainter painter(this);
 
-    if (!targetWidget.isNull() && isActiveWindowChild(targetWidget)) {
+    if (!targetObject.isNull() && isActiveWindowChild(targetObject)) {
         const qreal dpr = pixelRatio();
-        painter.setPen(createCosmeticPen(Qt::DotLine)); //用1物理像素虚线绘制焦点控件位置
+        QRectF tagRect;
+        if (!targetRectInActiveWindow(targetObject, tagRect)) {
+            return;
+        }
 
-        //绘制目标控件相对顶级父控件位置
-        const QPointF widgetTopLeft(targetWidget->mapTo(activeWindow, QPoint(0, 0)));
-        QRectF tagRect(targetWidget->rect());
-        tagRect.moveTopLeft(widgetTopLeft);
+        //绘制目标对象相对顶级父控件位置（控件用点线，布局用虚线）
+        painter.setPen(createCosmeticPen(targetPenStyle(targetObject)));
         drawAlignedRect(painter, tagRect, dpr);
 
         //绘制顶级父控件在当前屏幕上的位置
+        painter.setPen(createCosmeticPen(Qt::DotLine));
         const QRectF parentRect(activeWindow->rect());
         drawAlignedRect(painter, parentRect, dpr);
 
-        if (!compareTargetWidget.isNull() && isActiveWindowChild(compareTargetWidget)) {
-            QRectF compareRect(compareTargetWidget->rect());
-            compareRect.moveTopLeft(QPointF(compareTargetWidget->mapTo(activeWindow, QPoint(0, 0))));
-            drawAlignedRect(painter, compareRect, dpr);
+        if (!compareTargetObject.isNull() && isActiveWindowChild(compareTargetObject)) {
+            QRectF compareRect;
+            if (targetRectInActiveWindow(compareTargetObject, compareRect)) {
+                painter.setPen(createCosmeticPen(targetPenStyle(compareTargetObject)));
+                drawAlignedRect(painter, compareRect, dpr);
 
-            if (compareTargetWidget != targetWidget) { //位置比较
-                if (compareRect.contains(tagRect) || tagRect.contains(compareRect)) { //位置相交
-                    drawInnerRectDistance(painter, compareRect, tagRect);
-                } else {
-                    drawRectDistance(painter, compareRect, tagRect);
+                if (compareTargetObject != targetObject) { //位置比较
+                    painter.setPen(createCosmeticPen(Qt::DotLine));
+                    if (compareRect.contains(tagRect) || tagRect.contains(compareRect)) { //位置相交
+                        drawInnerRectDistance(painter, compareRect, tagRect);
+                    } else {
+                        drawRectDistance(painter, compareRect, tagRect);
+                    }
                 }
             }
         }
 
-        if (compareTargetWidget.isNull()) { //比较模式下不绘制提示信息
+        if (compareTargetObject.isNull()) { //比较模式下不绘制提示信息
+            painter.setPen(createCosmeticPen(Qt::DotLine));
             drawControlInfo(painter, tagRect);
         }
     }
@@ -570,11 +704,11 @@ inline void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QL
 
 inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRectF& tagRect) const {
     //绘制对象名、类名和大小信息
-    auto name = targetWidget->objectName();
+    auto name = targetObject->objectName();
     if (name.isEmpty()) {
         name = "<empty>";
     }
-    const auto* metaObject = targetWidget->metaObject();
+    const auto* metaObject = targetObject->metaObject();
     auto className = metaObject != nullptr ? QString::fromLatin1(metaObject->className()) : QString();
     if (className.isEmpty()) {
         className = "<unknown>";
@@ -582,13 +716,13 @@ inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRe
     name += QString(" [%1]").arg(className);
     const QPointF widgetTopLeft = tagRect.topLeft();
 
-    //左上角位置和控件大小
+    //左上角位置和对象大小
     name += QString(" (tl:%1,%2 size:%3x%4)")
             .arg(qRound(widgetTopLeft.x())).arg(qRound(widgetTopLeft.y()))
             .arg(qRound(tagRect.width())).arg(qRound(tagRect.height()));
 
     //3s内进行了复制，加上一个提示信息
-    if (QDateTime::currentMSecsSinceEpoch() - lastCopiedTime < 3000 && lastCopiedTag == targetWidget) {
+    if (QDateTime::currentMSecsSinceEpoch() - lastCopiedTime < 3000 && lastCopiedTag == targetObject) {
         name += " [copied!]";
     }
 
@@ -600,12 +734,15 @@ inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRe
                     qMax(fm.boundingRect(name).width(), fm.horizontalAdvance(name)) + padding * 2.0,
                     qMax(fm.boundingRect(name).height(), fm.height()) + padding * 2.0);
     const qreal canvasWidth = static_cast<qreal>(this->width());
-    if (targetWidget == activeWindow) {
+    const qreal canvasHeight = static_cast<qreal>(this->height());
+    if (targetObject == activeWindow) {
         nameRect.moveTopLeft(widgetTopLeft + QPointF(2.0, 2.0));
     } else if (widgetTopLeft.y() - nameRect.height() > 0.0) { //检测上方是否有足够空间绘制
         nameRect.moveBottomLeft(widgetTopLeft);
-    } else { //上方不够移动到下方绘制
+    } else if (tagRect.bottom() + nameRect.height() <= canvasHeight) { //上方不够移动到下方绘制
         nameRect.moveTopLeft(QPointF(widgetTopLeft.x(), tagRect.bottom()));
+    } else { //上下空间都不足时绘制在目标内部左上角
+        nameRect.moveTopLeft(widgetTopLeft + QPointF(2.0, 2.0));
     }
     if (nameRect.right() > canvasWidth) { //如果右方没有足够空间绘制，则对齐到控件右边绘制
         nameRect.moveRight(qMin(tagRect.right(), canvasWidth));
@@ -616,14 +753,14 @@ inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRe
     painter.drawText(nameRect, Qt::AlignCenter, name); //区域居中绘制提示信息
 }
 
-inline bool ObjectFinderMaskWidget::isActiveWindowChild(const QPointer<QWidget>& target) const {
-    if (target.isNull() || activeWindow.isNull()) {
+inline bool ObjectFinderMaskWidget::isActiveWindowChild(const QPointer<QObject>& target) const {
+    QWidget* parent = ownerWidgetOf(target);
+    if (parent == nullptr || activeWindow.isNull()) {
         return false;
     }
-    if (target == activeWindow) {
+    if (parent == activeWindow) {
         return true;
     }
-    QWidget* parent = target.data();
     while (parent->parentWidget() != nullptr) {
         parent = parent->parentWidget();
         if (parent == activeWindow) {
@@ -634,59 +771,79 @@ inline bool ObjectFinderMaskWidget::isActiveWindowChild(const QPointer<QWidget>&
 }
 
 inline void ObjectFinderMaskWidget::objectNameCopyToClipboard() {
-    if (targetWidget.isNull()) {
+    if (targetObject.isNull()) {
         return;
     }
-    qApp->clipboard()->setText(targetWidget->objectName());
+    qApp->clipboard()->setText(targetObject->objectName());
     lastCopiedTime = QDateTime::currentMSecsSinceEpoch();
-    lastCopiedTag = targetWidget;
+    lastCopiedTag = targetObject;
     update();
 }
 
 inline void ObjectFinderMaskWidget::pinToCompare(bool toPin) {
     if (!toPin) {
-        compareTargetWidget = nullptr;
+        compareTargetObject = nullptr;
         update();
     } else {
-        if (!targetWidget.isNull()) { //前提是当前位置有焦点控件
-            if (compareTargetWidget.isNull()) { //只管第一次标记
-                compareTargetWidget = targetWidget;
+        if (!targetObject.isNull()) { //前提是当前位置有焦点对象
+            if (compareTargetObject.isNull()) { //只管第一次标记
+                compareTargetObject = targetObject;
                 update();
             }
         }
     }
 }
 
-inline void ObjectFinderMaskWidget::switchToParentWidget() {
-    if (targetWidget.isNull()) {
+inline void ObjectFinderMaskWidget::switchToParent() {
+    if (targetObject.isNull() || targetObject == activeWindow) {
         return;
     }
-    QPointer<QWidget> parent = targetWidget->parentWidget();
-    if (parent == targetWidget) {
-        parent = nullptr;
-    }
-    QObject* objectParent = targetWidget->parent();
-    while (parent.isNull() && objectParent != nullptr) {
-        auto parentWidget = qobject_cast<QWidget*>(objectParent);
-        if (parentWidget != targetWidget) {
+
+    QPointer<QObject> parent;
+    if (auto* layout = qobject_cast<QLayout*>(targetObject.data())) {
+        if (auto* parentLayout = qobject_cast<QLayout*>(layout->parent())) {
+            parent = parentLayout;
+        } else {
+            parent = layout->parentWidget();
+        }
+    } else if (auto* widget = qobject_cast<QWidget*>(targetObject.data())) {
+        QWidget* parentWidget = widget->parentWidget();
+        if (parentWidget == widget) {
+            parentWidget = nullptr;
+        }
+        if (parentWidget != nullptr && parentWidget->layout() != nullptr) {
+            if (QLayout* containingLayout = findContainingLayout(parentWidget->layout(), widget)) {
+                parent = containingLayout;
+            }
+        }
+        if (parent.isNull()) {
             parent = parentWidget;
         }
-        objectParent = objectParent->parent();
+        QObject* objectParent = widget->parent();
+        while (parent.isNull() && objectParent != nullptr) {
+            auto* candidateWidget = qobject_cast<QWidget*>(objectParent);
+            if (candidateWidget != widget) {
+                parent = candidateWidget;
+            }
+            objectParent = objectParent->parent();
+        }
+        if (parent.isNull() && widget != activeWindow && widget->window() == activeWindow) {
+            parent = activeWindow;
+        }
     }
-    if (parent.isNull() && targetWidget != activeWindow && targetWidget->window() == activeWindow) {
-        parent = activeWindow;
-    }
+
     if (parent.isNull() || !isActiveWindowChild(parent)) {
         return;
     }
-    targetWidget = parent;
+    targetObject = parent;
     update();
 }
 
-inline ObjectFinderApplication::ObjectFinderApplication(int& argc, char** argv, const Qt::Key& shortcut, const QColor& color)
+inline ObjectFinderApplication::ObjectFinderApplication(int& argc, char** argv, const QKeySequence& shortcut, const QColor& color)
     : QApplication(argc, argv)
     , findObjectMode(false)
-    , shortcut(shortcut)
+    , activateShortcut(shortcut)
+    , parentSwitchShortcut(Qt::Key_Shift)
 {
     maskWidget = new ObjectFinderMaskWidget;
     maskWidget->setObjectName("_objectFindTool_MaskWidget");
@@ -698,29 +855,87 @@ inline ObjectFinderApplication::~ObjectFinderApplication() {
     delete maskWidget;
 }
 
+inline void ObjectFinderApplication::setShortcut(const QKeySequence& shortcut) {
+    activateShortcut = shortcut;
+}
+
+inline QKeySequence ObjectFinderApplication::shortcut() const {
+    return activateShortcut;
+}
+
+inline void ObjectFinderApplication::setParentShortcut(const QKeySequence& shortcut) {
+    parentSwitchShortcut = shortcut;
+}
+
+inline QKeySequence ObjectFinderApplication::parentShortcut() const {
+    return parentSwitchShortcut;
+}
+
+inline bool ObjectFinderApplication::matchesShortcut(const QKeyEvent* keyEvent, const QKeySequence& sequence) {
+    if (keyEvent == nullptr || sequence.isEmpty()) {
+        return false;
+    }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const int combined = sequence[0].toCombined();
+#else
+    const int combined = sequence[0];
+#endif
+    const int expectedKey = combined & ~static_cast<int>(Qt::KeyboardModifierMask);
+    if (expectedKey == 0 || expectedKey == Qt::Key_unknown) {
+        return false;
+    }
+
+    const Qt::KeyboardModifiers relevantMask =
+        Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+    const Qt::KeyboardModifiers expectedMods =
+        Qt::KeyboardModifiers(combined & static_cast<int>(Qt::KeyboardModifierMask)) & relevantMask;
+
+    int actualKey = keyEvent->key();
+    if (actualKey == Qt::Key_Backtab && expectedKey == Qt::Key_Tab) {
+        actualKey = Qt::Key_Tab;
+    }
+    if (actualKey != expectedKey) {
+        return false;
+    }
+
+    Qt::KeyboardModifiers actualMods = keyEvent->modifiers() & relevantMask;
+    if (expectedKey == Qt::Key_Shift) {
+        actualMods &= ~Qt::ShiftModifier;
+    } else if (expectedKey == Qt::Key_Control) {
+        actualMods &= ~Qt::ControlModifier;
+    } else if (expectedKey == Qt::Key_Alt) {
+        actualMods &= ~Qt::AltModifier;
+    } else if (expectedKey == Qt::Key_Meta) {
+        actualMods &= ~Qt::MetaModifier;
+    }
+    return actualMods == expectedMods;
+}
+
 inline bool ObjectFinderApplication::notify(QObject* receiver, QEvent* e) {
     if (e->type() == QEvent::KeyPress) {
         auto keyEvent = dynamic_cast<QKeyEvent*>(e);
 
         //检查是否激活快捷键
-        if (keyEvent->key() == shortcut) {
+        if (matchesShortcut(keyEvent, activateShortcut) && !keyEvent->isAutoRepeat()) {
             switchFindMode();
             return true;
         }
 
         //ctrl+c复制焦点控件对象名
         if (findObjectMode) {
-            if (keyEvent->key() == Qt::Key_C && keyEvent->modifiers() & Qt::ControlModifier) {
+            const Qt::KeyboardModifiers relevantMask =
+                Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+            if (keyEvent->key() == Qt::Key_C && (keyEvent->modifiers() & relevantMask) == Qt::ControlModifier) {
                 maskWidget->objectNameCopyToClipboard();
-            }
+            } else {
+                if (keyEvent->key() == Qt::Key_Alt) {
+                    maskWidget->pinToCompare(true);
+                }
 
-            if (keyEvent->key() == Qt::Key_Alt) {
-                maskWidget->pinToCompare(true);
-            }
-
-            if (keyEvent->key() == Qt::Key_Shift && !keyEvent->isAutoRepeat()) {
-                maskWidget->switchToParentWidget();
-                return true;
+                if (matchesShortcut(keyEvent, parentSwitchShortcut) && !keyEvent->isAutoRepeat()) {
+                    maskWidget->switchToParent();
+                    return true;
+                }
             }
         }
 
@@ -754,16 +969,19 @@ inline void ObjectFinderApplication::switchFindMode() {
     if (findObjectMode) {
         auto curWidget = activeWindow();
         maskWidget->activeWindow = curWidget;
-        maskWidget->setGeometry(curWidget->geometry()); //设置标记控件到当前主窗口大小
+        if (curWidget != nullptr) {
+            maskWidget->setGeometry(curWidget->geometry()); //设置标记控件到当前主窗口大小
+        }
     }
-    maskWidget->targetWidget = nullptr; //清除焦点控件
+    maskWidget->targetObject = nullptr; //清除焦点对象
+    maskWidget->compareTargetObject = nullptr; //清除比较对象
     maskWidget->setVisible(findObjectMode);
 }
 
 inline void ObjectFinderApplication::setFocusWidget() const {
-    QPointer<QWidget> target = widgetAt(QCursor::pos());
+    QPointer<QObject> target = widgetAt(QCursor::pos());
     if (maskWidget->isActiveWindowChild(target)) {
-        maskWidget->targetWidget = target;
+        maskWidget->targetObject = target;
         maskWidget->update();
     }
 }
@@ -777,7 +995,8 @@ inline void ObjectFinderApplication::resizeMaskWidget() const {
 
 inline void ObjectFinderApplication::testActiveWindowClosed(QObject* receiver) const {
     if (receiver == maskWidget->activeWindow) {
-        maskWidget->targetWidget = nullptr;
+        maskWidget->targetObject = nullptr;
+        maskWidget->compareTargetObject = nullptr;
         maskWidget->update();
     }
 }
