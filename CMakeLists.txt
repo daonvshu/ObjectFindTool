@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.8)
+cmake_minimum_required (VERSION 3.12)
 project(objectfindtool)
 
 set(CMAKE_AUTOMOC ON)
@@ -11,11 +11,29 @@ if (WIN32)
     add_compile_options("$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 endif()
 
-find_package(Qt5 COMPONENTS
-        Core
-        Gui
-        Widgets
-        REQUIRED)
+if (DEFINED QT_VERSION_MAJOR)
+    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS
+            Core
+            Gui
+            Widgets
+            REQUIRED)
+else()
+    find_package(QT NAMES Qt6 Qt5 COMPONENTS
+            Core
+            Gui
+            Widgets
+            REQUIRED)
+    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS
+            Core
+            Gui
+            Widgets
+            REQUIRED)
+endif()
+
+if (QT_VERSION_MAJOR EQUAL 6)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+endif()
 
 add_library(${PROJECT_NAME} INTERFACE)
 
@@ -26,9 +44,9 @@ target_include_directories(${PROJECT_NAME}
 
 target_link_libraries(${PROJECT_NAME}
     INTERFACE
-        Qt5::Core
-        Qt5::Gui
-        Qt5::Widgets
+        Qt${QT_VERSION_MAJOR}::Core
+        Qt${QT_VERSION_MAJOR}::Gui
+        Qt${QT_VERSION_MAJOR}::Widgets
 )
 
 add_executable(${PROJECT_NAME}-test WIN32

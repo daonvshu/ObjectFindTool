@@ -70,7 +70,7 @@
 #include <QtMath>
 
 /**
- * 信息标记控件，用于绘制焦点控件信息的控件
+ * Overlay widget used to paint target outlines, info labels, and distance guides.
  */
 class ObjectFinderMaskWidget : public QWidget {
 public:
@@ -78,154 +78,155 @@ public:
 
 protected:
     /**
-     * 绘制焦点控件信息
-     * @param event
+     * Paint target outline, distance measurements, and info label.
+     * @param event Paint event.
      */
     void paintEvent(QPaintEvent* event) override;
 
 private:
-    QPointer<QWidget> activeWindow; //当前激活窗口
-    QPointer<QObject> targetObject; //当前焦点对象（控件或布局）
-    QPointer<QObject> compareTargetObject; //用于位置比较的对象（控件或布局）
-    QColor displayColor; //提示信息显示颜色
+    QPointer<QWidget> activeWindow; // Current host top-level window
+    QPointer<QObject> targetObject; // Current target (QWidget or QLayout)
+    QPointer<QObject> compareTargetObject; // Pinned comparison target (QWidget or QLayout)
+    QColor displayColor; // Foreground color for guides and text
 
-    qint64 lastCopiedTime; //最后进行objectName复制的时间戳
-    QPointer<QObject> lastCopiedTag; //最后进行objectName复制的对象
+    qint64 lastCopiedTime; // Timestamp of last objectName copy
+    QPointer<QObject> lastCopiedTag; // Last copied target object
 
     friend class ObjectFinderApplication;
 
 private:
     /**
-     * 获取当前绘制设备的DPI缩放比
-     * @return 缩放比（至少为1.0）
+     * Return the current device pixel ratio (at least 1.0).
+     * @return Device pixel ratio.
      */
     qreal pixelRatio() const;
 
     /**
-     * 获取目标对象对应的线条样式（控件用点线，布局用虚线）
-     * @param target 目标对象
-     * @return 线条样式
+     * Return the outline pen style for a target (DotLine for QWidget, DashLine for QLayout).
+     * @param target Target object.
+     * @return Pen style.
      */
     Qt::PenStyle targetPenStyle(const QPointer<QObject>& target) const;
 
     /**
-     * 获取目标对象所属的控件（控件返回自身，布局返回其宿主控件）
-     * @param target 目标对象
-     * @return 所属控件指针
+     * Return the owning widget of a target (itself for QWidget, parentWidget for QLayout).
+     * @param target Target object.
+     * @return Owning widget pointer, or nullptr.
      */
     QWidget* ownerWidgetOf(const QPointer<QObject>& target) const;
 
     /**
-     * 获取目标对象在当前激活窗口坐标系中的矩形区域
-     * @param target 目标对象
-     * @param rect 输出矩形区域
-     * @return 是否成功获取
+     * Compute the target bounding rect in activeWindow coordinates.
+     * @param target Target object.
+     * @param rect Output bounding rect.
+     * @return True if resolved successfully.
      */
     bool targetRectInActiveWindow(const QPointer<QObject>& target, QRectF& rect) const;
 
     /**
-     * 递归查找直接包含指定控件的最内层布局
-     * @param layout 起始布局
-     * @param widget 目标控件
-     * @return 包含该控件的布局指针，未找到返回nullptr
+     * Recursively find the innermost QLayout directly containing the given widget.
+     * @param layout Starting layout.
+     * @param widget Target widget.
+     * @return Containing layout pointer, or nullptr if not found.
      */
     QLayout* findContainingLayout(QLayout* layout, const QWidget* widget) const;
 
     /**
-     * 创建与DPI适配的1物理像素画笔
-     * @param style 线条样式
-     * @return 1物理像素宽的画笔
+     * Create a DPI-aware 1-physical-pixel cosmetic pen.
+     * @param style Line style.
+     * @return Configured cosmetic QPen.
      */
     QPen createCosmeticPen(Qt::PenStyle style) const;
 
     /**
-     * 将矩形边框坐标对齐到物理像素网格
-     * @param rect 逻辑坐标矩形
-     * @param dpr 设备像素比
-     * @return 对齐后的逻辑坐标矩形
+     * Snap a rectangle border to the physical pixel grid.
+     * @param rect Logical rectangle.
+     * @param dpr Device pixel ratio.
+     * @return Pixel-aligned logical rectangle.
      */
     QRectF alignStrokeRect(const QRectF& rect, qreal dpr) const;
 
     /**
-     * 将填充矩形对齐到物理像素网格
-     * @param rect 逻辑坐标矩形
-     * @param dpr 设备像素比
-     * @return 对齐后的逻辑坐标矩形
+     * Snap a fill rectangle to the physical pixel grid within canvas bounds.
+     * @param rect Logical rectangle.
+     * @param dpr Device pixel ratio.
+     * @return Pixel-aligned logical rectangle.
      */
     QRectF alignFillRect(const QRectF& rect, qreal dpr) const;
 
     /**
-     * 将线段端点对齐到物理像素网格
-     * @param line 逻辑坐标线段
-     * @param dpr 设备像素比
-     * @return 对齐后的逻辑坐标线段
+     * Snap line endpoints to the physical pixel grid.
+     * @param line Logical line.
+     * @param dpr Device pixel ratio.
+     * @return Pixel-aligned logical line.
      */
     QLineF alignLine(const QLineF& line, qreal dpr) const;
 
     /**
-     * 按物理像素对齐绘制矩形边框
-     * @param painter
-     * @param rect 逻辑坐标矩形
-     * @param dpr 设备像素比
+     * Draw a rectangle outline aligned to physical pixels.
+     * @param painter Active painter.
+     * @param rect Logical rectangle.
+     * @param dpr Device pixel ratio.
      */
     void drawAlignedRect(QPainter& painter, const QRectF& rect, qreal dpr) const;
 
     /**
-     * 绘制矩形相交时之间的距离
-     * @param painter
-     * @param r1
-     * @param r2
+     * Draw edge distances when one rectangle contains the other.
+     * @param painter Active painter.
+     * @param r1 First rectangle.
+     * @param r2 Second rectangle.
      */
     void drawInnerRectDistance(QPainter& painter, const QRectF& r1, const QRectF& r2) const;
 
     /**
-     * 绘制两个矩形之间的距离
-     * @param painter
-     * @param compare
-     * @param target
+     * Draw relative distances and guide lines between two rectangles.
+     * @param painter Active painter.
+     * @param compare Pinned comparison rectangle.
+     * @param target Current target rectangle.
      */
     void drawRectDistance(QPainter& painter, const QRectF& compare, const QRectF& target) const;
 
     /**
-     * 绘制控件信息
-     * @param painter
-     * @param tagRect 控件位置
+     * Draw target objectName, className, and geometry label.
+     * @param painter Active painter.
+     * @param tagRect Target bounding rectangle.
      */
     void drawControlInfo(QPainter& painter, const QRectF& tagRect) const;
 
     /**
-     * 绘制相对距离线
-     * @param painter
-     * @param line
-     * @param orientation 垂直线还是水平线
+     * Draw a single distance measurement line with end ticks and pixel count.
+     * @param painter Active painter.
+     * @param line Logical distance line.
+     * @param orientation Horizontal or vertical orientation.
      */
     void drawDistanceLine(QPainter& painter, const QLineF& line, Qt::Orientation orientation) const;
 
     /**
-     * 检查目标对象是否属于当前激活窗口
-     * @param target 目标对象
-     * @return 是否属于当前激活窗口
+     * Check whether the target belongs to the current activeWindow.
+     * @param target Target object.
+     * @return True if target belongs to activeWindow.
      */
     bool isActiveWindowChild(const QPointer<QObject>& target) const;
 
     /**
-     * 复制焦点对象名到粘贴板，并刷新提示信息
+     * Copy current target's objectName to the clipboard and refresh the overlay.
      */
     void objectNameCopyToClipboard();
 
     /**
-     * 固定当前焦点对象位置，用于比较下一个对象的相对位置
+     * Pin or unpin the current target for relative distance comparison.
+     * @param toPin True to pin current target, false to clear.
      */
     void pinToCompare(bool toPin);
 
     /**
-     * 切换当前焦点对象到父布局或父控件
+     * Step the current target up to its parent layout or widget.
      */
     void switchToParent();
 };
 
 /**
- * 焦点控件查找类，根据鼠标位置实时查找当前位置的控件
+ * QApplication subclass that tracks widgets and layouts under the cursor.
  */
 class ObjectFinderApplication : public QApplication {
 public:
@@ -233,26 +234,26 @@ public:
     ~ObjectFinderApplication() override;
 
     /**
-     * 设置开启/关闭查找模式的快捷键（支持单键与组合键）
-     * @param shortcut 快捷键序列（默认为F2，传入空QKeySequence可禁用）
+     * Set the shortcut to toggle inspect mode (supports single keys and combinations).
+     * @param shortcut Key sequence (default: F2; pass empty QKeySequence to disable).
      */
     void setShortcut(const QKeySequence& shortcut);
 
     /**
-     * 获取当前开启/关闭查找模式的快捷键
-     * @return 快捷键序列
+     * Return the current shortcut for toggling inspect mode.
+     * @return Key sequence.
      */
     QKeySequence shortcut() const;
 
     /**
-     * 设置切换到父对象的快捷键（支持单键、单独修饰键与组合键）
-     * @param shortcut 快捷键序列（默认为Up，传入空QKeySequence可禁用）
+     * Set the shortcut to step up to the parent layout or widget.
+     * @param shortcut Key sequence (default: Up; pass empty QKeySequence to disable).
      */
     void setParentShortcut(const QKeySequence& shortcut);
 
     /**
-     * 获取当前切换到父对象的快捷键
-     * @return 快捷键序列
+     * Return the current shortcut for stepping up to the parent object.
+     * @return Key sequence.
      */
     QKeySequence parentShortcut() const;
 
@@ -263,67 +264,67 @@ private:
     Q_DISABLE_COPY(ObjectFinderApplication)
 
 private:
-    QPointer<ObjectFinderMaskWidget> maskWidget; //用于提示信息绘制
+    QPointer<ObjectFinderMaskWidget> maskWidget; // Overlay widget for painting guides
 
-    bool findObjectMode; //是否开启了查找模式
+    bool findObjectMode; // Whether inspect mode is active
 
-    QKeySequence activateShortcut; //查找模式开启快捷键
+    QKeySequence activateShortcut; // Shortcut to toggle inspect mode
 
-    QKeySequence parentSwitchShortcut; //切换父对象快捷键
+    QKeySequence parentSwitchShortcut; // Shortcut to switch to parent object
 
 private:
     /**
-     * 判断按键事件是否匹配指定快捷键（兼容单键、组合键与单独修饰键）
-     * @param keyEvent 按键事件
-     * @param sequence 目标快捷键序列
-     * @return 是否匹配
+     * Check whether a key event matches a key sequence (single keys, combos, and bare modifiers).
+     * @param keyEvent Key press event.
+     * @param sequence Target key sequence.
+     * @return True if matched.
      */
     static bool matchesShortcut(const QKeyEvent* keyEvent, const QKeySequence& sequence);
 
     /**
-     * 获取当前鼠标位置下的控件（优先检查当前打开的Popup窗口）
-     * @return 命中的控件指针，未命中返回nullptr
+     * Return the widget under the cursor, checking any active popup window first.
+     * @return Hit widget pointer, or nullptr.
      */
     QWidget* widgetUnderCursor() const;
 
     /**
-     * 获取当前应附着遮罩层的顶层宿主窗口（支持Popup与普通窗口）
-     * @param excluded 排除的窗口指针（如正在关闭/隐藏的窗口）
-     * @return 顶层宿主窗口指针
+     * Resolve the top-level host window to attach the overlay to (supports popups and windows).
+     * @param excluded Optional window to exclude (e.g. closing or hiding window).
+     * @return Host top-level window pointer, or nullptr.
      */
     QWidget* currentHostWindow(const QObject* excluded = nullptr) const;
 
     /**
-     * 将遮罩层附着并同步到指定顶层宿主窗口
-     * @param hostWindow 顶层宿主窗口
+     * Attach and synchronize the overlay geometry to the specified host window.
+     * @param hostWindow Host top-level window.
      */
     void attachMaskToWindow(QWidget* hostWindow) const;
 
     /**
-     * 切换查找模式，如果开启查找，将提示控件设置到当前宿主顶层窗口位置和大小
+     * Toggle inspect mode and synchronize the overlay with the current host window.
      */
     void switchFindMode();
 
     /**
-     * 鼠标移动时，切换焦点控件到鼠标当前位置控件
+     * Update the highlighted target to the widget currently under the cursor.
      */
     void setFocusWidget() const;
 
     /**
-     * 宿主窗口发生移动和大小变化时，重新设置提示控件大小
-     * @param receiver 发生变化的窗口对象
+     * Synchronize overlay geometry when the host window moves or resizes.
+     * @param receiver Event receiver object.
      */
     void resizeMaskWidget(QObject* receiver) const;
 
     /**
-     * 如果当前宿主窗口关闭或隐藏，清除标记并回退到其他可见宿主窗口
-     * @param receiver 关闭或隐藏的窗口对象
+     * Clear the target and fall back to another visible window when the host window closes or hides.
+     * @param receiver Closing or hiding window object.
      */
     void testActiveWindowClosed(QObject* receiver) const;
 
     /**
-     * 顶层窗口显示或激活变化时，重置提示控件位置并保持置顶
-     * @param receiver 触发事件的窗口对象
+     * Re-attach and raise the overlay when a top-level window shows or activation changes.
+     * @param receiver Optional newly shown window object.
      */
     void testActiveWindowChanged(QObject* receiver = nullptr) const;
 };
@@ -336,7 +337,7 @@ inline ObjectFinderMaskWidget::ObjectFinderMaskWidget(QWidget* parent)
     , lastCopiedTime(0)
     , lastCopiedTag(nullptr)
 {
-    //Tool类型 + 无边框 + 透明 + 置顶显示 + 不抢焦点 + 鼠标事件穿透
+    // Tool window: frameless, translucent, always-on-top, non-activating, mouse-transparent
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_AlwaysStackOnTop);
@@ -487,11 +488,11 @@ inline void ObjectFinderMaskWidget::paintEvent(QPaintEvent* event) {
             return;
         }
 
-        //绘制目标对象相对顶级父控件位置（控件用点线，布局用虚线）
+        // Draw target outline (DotLine for QWidget, DashLine for QLayout)
         painter.setPen(createCosmeticPen(targetPenStyle(targetObject)));
         drawAlignedRect(painter, tagRect, dpr);
 
-        //绘制顶级父控件在当前屏幕上的位置
+        // Draw host window outline
         painter.setPen(createCosmeticPen(Qt::DotLine));
         const QRectF parentRect(activeWindow->rect());
         drawAlignedRect(painter, parentRect, dpr);
@@ -502,9 +503,9 @@ inline void ObjectFinderMaskWidget::paintEvent(QPaintEvent* event) {
                 painter.setPen(createCosmeticPen(targetPenStyle(compareTargetObject)));
                 drawAlignedRect(painter, compareRect, dpr);
 
-                if (compareTargetObject != targetObject) { //位置比较
+                if (compareTargetObject != targetObject) { // Distance comparison
                     painter.setPen(createCosmeticPen(Qt::DotLine));
-                    if (compareRect.contains(tagRect) || tagRect.contains(compareRect)) { //位置相交
+                    if (compareRect.contains(tagRect) || tagRect.contains(compareRect)) { // Contained rects
                         drawInnerRectDistance(painter, compareRect, tagRect);
                     } else {
                         drawRectDistance(painter, compareRect, tagRect);
@@ -513,7 +514,7 @@ inline void ObjectFinderMaskWidget::paintEvent(QPaintEvent* event) {
             }
         }
 
-        if (compareTargetObject.isNull()) { //比较模式下不绘制提示信息
+        if (compareTargetObject.isNull()) { // Hide info label while comparing
             painter.setPen(createCosmeticPen(Qt::DotLine));
             drawControlInfo(painter, tagRect);
         }
@@ -548,7 +549,7 @@ inline void ObjectFinderMaskWidget::drawInnerRectDistance(QPainter& painter, con
 
 inline void ObjectFinderMaskWidget::drawRectDistance(QPainter& painter, const QRectF& compare, const QRectF& target) const {
 
-    //测试x轴方向
+    // Measure horizontal axis
     const qreal baseX1 = compare.left();
     const qreal baseX2 = compare.right();
     const qreal baseY1 = compare.top();
@@ -560,11 +561,11 @@ inline void ObjectFinderMaskWidget::drawRectDistance(QPainter& painter, const QR
     const qreal testY2 = target.bottom();
 
     QLineF lineX1, lineX2, lineY1, lineY2;
-    QList<QLineF> assistLines; //辅助线
+    QList<QLineF> assistLines; // Extension guide lines
 
-    //添加Y方向辅助线
+    // Append extension guide line if endpoint lies outside rect projection
     const auto appendAssistLine = [&](const QPointF& testPoint, const QRectF& rect, Qt::Orientation orientation) {
-        if (orientation == Qt::Horizontal) { //水平辅助线
+        if (orientation == Qt::Horizontal) { // Horizontal guide line
             if (testPoint.x() > rect.right()) {
                 assistLines.append(QLineF(testPoint.x(), testPoint.y(), rect.right(), testPoint.y()));
             } else if (testPoint.x() < rect.left()) {
@@ -579,112 +580,86 @@ inline void ObjectFinderMaskWidget::drawRectDistance(QPainter& painter, const QR
         }
     };
 
-    if (baseX1 >= testX2) { //左边
+    if (baseX1 >= testX2) { // Target is to the left
         if (baseX1 > testX2) {
-            //x设置为两个端点x，y设置为compare中心
             const qreal y = compare.center().y();
             lineX1.setLine(testX2, y, baseX1, y);
-            //测试是否需要垂直辅助线
             appendAssistLine(lineX1.p1(), target, Qt::Vertical);
         }
 
-    } else if (baseX2 <= testX1) { //右边
+    } else if (baseX2 <= testX1) { // Target is to the right
         if (baseX2 < testX1) {
             const qreal y = compare.center().y();
             lineX2.setLine(testX1, y, baseX2, y);
-            //测试是否需要垂直辅助线
             appendAssistLine(lineX2.p1(), target, Qt::Vertical);
         }
 
-    } else { //其他情况
+    } else { // Horizontally overlapping
 
-        //判断左边距离线位置
-        if (testX1 < baseX1) { //左端点在左边，y为compare中心
+        // Left edge distance
+        if (testX1 < baseX1) {
             const qreal y = compare.center().y();
             lineX1.setLine(testX1, y, baseX1, y);
-
-            //测试是否需要垂直辅助线
             appendAssistLine(lineX1.p1(), target, Qt::Vertical);
 
-        } else if (testX1 > baseX1) { //左端点在右边，y为target中心
+        } else if (testX1 > baseX1) {
             const qreal y = target.center().y();
             lineX1.setLine(baseX1, y, testX1, y);
-
-            //测试是否需要垂直辅助线
             appendAssistLine(lineX1.p1(), compare, Qt::Vertical);
+        }
 
-        } //x1坐标相同，不绘制左边距离
-
-        //判断右边距离线位置，与左边同理
+        // Right edge distance
         if (testX2 < baseX2) {
             const qreal y = target.center().y();
             lineX2.setLine(baseX2, y, testX2, y);
-
-            //测试是否需要垂直辅助线
             appendAssistLine(lineX2.p1(), compare, Qt::Vertical);
 
         } else if (testX2 > baseX2) {
             const qreal y = compare.center().y();
             lineX2.setLine(testX2, y, baseX2, y);
-
-            //测试是否需要垂直辅助线
             appendAssistLine(lineX2.p1(), target, Qt::Vertical);
-
-        } //x2坐标相同，不绘制右边距离
+        }
     }
 
-    if (baseY1 >= testY2) { //上边
+    if (baseY1 >= testY2) { // Target is above
         if (baseY1 > testY2) {
-            //y设置为两个端点y，x设置为compare中心
             const qreal x = compare.center().x();
             lineY1.setLine(x, testY2, x, baseY1);
-            //测试是否需要水平辅助线
             appendAssistLine(lineY1.p1(), target, Qt::Horizontal);
         }
 
-    } else if (baseY2 <= testY1) { //下边
+    } else if (baseY2 <= testY1) { // Target is below
         if (baseY2 < testY1) {
             const qreal x = compare.center().x();
             lineY2.setLine(x, testY1, x, baseY2);
-            //测试是否需要水平辅助线
             appendAssistLine(lineY2.p1(), target, Qt::Horizontal);
         }
 
-    } else { //其他情况
+    } else { // Vertically overlapping
 
-        //判断上边距离线位置
+        // Top edge distance
         if (testY1 < baseY1) {
             const qreal x = compare.center().x();
             lineY1.setLine(x, testY1, x, baseY1);
-
-            //测试是否需要水平辅助线
             appendAssistLine(lineY1.p1(), target, Qt::Horizontal);
 
         } else if (testY1 > baseY1) {
             const qreal x = target.center().x();
             lineY1.setLine(x, baseY1, x, testY1);
-
-            //测试是否需要水平辅助线
             appendAssistLine(lineY1.p1(), compare, Qt::Horizontal);
+        }
 
-        } //y1坐标相同，不绘制左边距离
-
-        //判断下边距离线位置，与上边同理
+        // Bottom edge distance
         if (testY2 < baseY2) {
             const qreal x = target.center().x();
             lineY2.setLine(x, baseY2, x, testY2);
-
-            //测试是否需要水平辅助线
             appendAssistLine(lineY2.p1(), compare, Qt::Horizontal);
 
         } else if (testY2 > baseY2) {
             const qreal x = compare.center().x();
             lineY2.setLine(x, testY2, x, baseY2);
-
-            //测试是否需要水平辅助线
             appendAssistLine(lineY2.p1(), target, Qt::Horizontal);
-
-        } //y2坐标相同，不绘制右边距离
+        }
     }
 
     if (!lineX1.isNull()) {
@@ -712,16 +687,16 @@ inline void ObjectFinderMaskWidget::drawRectDistance(QPainter& painter, const QR
 inline void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QLineF& line, Qt::Orientation orientation) const {
     const qreal dpr = pixelRatio();
     const QLineF drawLine = alignLine(line, dpr);
-    //绘制线
+    // Draw distance line
     painter.drawLine(drawLine);
-    //绘制端点
+    // Draw end ticks
     const bool isHorizontal = orientation == Qt::Horizontal;
     painter.save();
     auto pen = painter.pen();
     pen.setStyle(Qt::SolidLine);
     painter.setPen(pen);
     const qreal tickHalf = static_cast<qreal>(qMax(1, qRound(3.0 * dpr))) / dpr;
-    if (isHorizontal) { //水平线绘制垂直上下3px端点
+    if (isHorizontal) { // Vertical 3px end ticks for horizontal lines
         painter.drawLine(QLineF(drawLine.p1().x(), drawLine.p1().y() - tickHalf,
                                 drawLine.p1().x(), drawLine.p1().y() + tickHalf));
         painter.drawLine(QLineF(drawLine.p2().x(), drawLine.p2().y() - tickHalf,
@@ -733,7 +708,7 @@ inline void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QL
                                 drawLine.p2().x() + tickHalf, drawLine.p2().y()));
     }
     painter.restore();
-    //绘制距离文字
+    // Draw distance label
     const int distance = qRound(isHorizontal ? qAbs(line.p1().x() - line.p2().x()) : qAbs(line.p1().y() - line.p2().y()));
     const auto distanceName = QString::number(distance);
     const QFontMetricsF fm(font());
@@ -744,17 +719,17 @@ inline void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QL
     const qreal canvasWidth = static_cast<qreal>(this->width());
     const qreal canvasHeight = static_cast<qreal>(this->height());
 
-    if (isHorizontal) { //水平方向上，在线中间绘制
+    if (isHorizontal) { // Center horizontally along the line
         qreal left = drawLine.center().x() - textRect.width() / 2.0;
         left = qMax<qreal>(left, 0.0);
-        if (left + textRect.width() > canvasWidth) { //超出右边界对齐右边
+        if (left + textRect.width() > canvasWidth) { // Clamp to right edge
             textRect.moveRight(canvasWidth);
         } else {
             textRect.moveLeft(left);
         }
 
         const qreal centerY = drawLine.p1().y();
-        if (centerY - textRect.height() > 0.0) { //上方空间足够
+        if (centerY - textRect.height() > 0.0) { // Place above if space permits
             textRect.moveBottom(centerY);
         } else {
             textRect.moveTop(centerY);
@@ -762,14 +737,14 @@ inline void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QL
     } else {
         qreal top = drawLine.center().y() - textRect.height() / 2.0;
         top = qMax<qreal>(top, 0.0);
-        if (top + textRect.height() > canvasHeight) { //超出下边界对齐下边
+        if (top + textRect.height() > canvasHeight) { // Clamp to bottom edge
             textRect.moveBottom(canvasHeight);
         } else {
             textRect.moveTop(top);
         }
 
         const qreal centerX = drawLine.p1().x();
-        if (centerX + textRect.width() < canvasWidth) { //右边空间足够
+        if (centerX + textRect.width() < canvasWidth) { // Place to the right if space permits
             textRect.moveLeft(centerX);
         } else {
             textRect.moveRight(centerX);
@@ -777,12 +752,12 @@ inline void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QL
     }
 
     textRect = alignFillRect(textRect, dpr);
-    painter.fillRect(textRect, Qt::gray); //背景灰色
-    painter.drawText(textRect, Qt::AlignCenter, distanceName); //区域居中绘制提示信息
+    painter.fillRect(textRect, Qt::gray);
+    painter.drawText(textRect, Qt::AlignCenter, distanceName);
 }
 
 inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRectF& tagRect) const {
-    //绘制对象名、类名和大小信息
+    // Format objectName, className, and geometry text
     auto name = targetObject->objectName();
     if (name.isEmpty()) {
         name = "<empty>";
@@ -795,17 +770,17 @@ inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRe
     name += QString(" [%1]").arg(className);
     const QPointF widgetTopLeft = tagRect.topLeft();
 
-    //左上角位置和对象大小
+    // Append top-left position and size
     name += QString(" (tl:%1,%2 size:%3x%4)")
             .arg(qRound(widgetTopLeft.x())).arg(qRound(widgetTopLeft.y()))
             .arg(qRound(tagRect.width())).arg(qRound(tagRect.height()));
 
-    //3s内进行了复制，加上一个提示信息
+    // Show copy confirmation for 3 seconds
     if (QDateTime::currentMSecsSinceEpoch() - lastCopiedTime < 3000 && lastCopiedTag == targetObject) {
         name += " [copied!]";
     }
 
-    //测量绘制提示信息需要的大小，如果超出绘制边界，将其移动到绘制区域内
+    // Measure label size and keep it within overlay bounds
     const qreal dpr = pixelRatio();
     const QFontMetricsF fm(font());
     const qreal padding = 2.0;
@@ -816,20 +791,20 @@ inline void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRe
     const qreal canvasHeight = static_cast<qreal>(this->height());
     if (targetObject == activeWindow) {
         nameRect.moveTopLeft(widgetTopLeft + QPointF(2.0, 2.0));
-    } else if (widgetTopLeft.y() - nameRect.height() > 0.0) { //检测上方是否有足够空间绘制
+    } else if (widgetTopLeft.y() - nameRect.height() > 0.0) { // Place above if space permits
         nameRect.moveBottomLeft(widgetTopLeft);
-    } else if (tagRect.bottom() + nameRect.height() <= canvasHeight) { //上方不够移动到下方绘制
+    } else if (tagRect.bottom() + nameRect.height() <= canvasHeight) { // Otherwise place below
         nameRect.moveTopLeft(QPointF(widgetTopLeft.x(), tagRect.bottom()));
-    } else { //上下空间都不足时绘制在目标内部左上角
+    } else { // Fall back to inside top-left when both above and below overflow
         nameRect.moveTopLeft(widgetTopLeft + QPointF(2.0, 2.0));
     }
-    if (nameRect.right() > canvasWidth) { //如果右方没有足够空间绘制，则对齐到控件右边绘制
+    if (nameRect.right() > canvasWidth) { // Align right edge when overflowing to the right
         nameRect.moveRight(qMin(tagRect.right(), canvasWidth));
     }
 
     nameRect = alignFillRect(nameRect, dpr);
-    painter.fillRect(nameRect, Qt::gray); //背景灰色
-    painter.drawText(nameRect, Qt::AlignCenter, name); //区域居中绘制提示信息
+    painter.fillRect(nameRect, Qt::gray);
+    painter.drawText(nameRect, Qt::AlignCenter, name);
 }
 
 inline bool ObjectFinderMaskWidget::isActiveWindowChild(const QPointer<QObject>& target) const {
@@ -855,8 +830,8 @@ inline void ObjectFinderMaskWidget::pinToCompare(bool toPin) {
         compareTargetObject = nullptr;
         update();
     } else {
-        if (!targetObject.isNull()) { //前提是当前位置有焦点对象
-            if (compareTargetObject.isNull()) { //只管第一次标记
+        if (!targetObject.isNull()) { // Require a valid target
+            if (compareTargetObject.isNull()) { // Pin on initial press only
                 compareTargetObject = targetObject;
                 update();
             }
@@ -990,13 +965,13 @@ inline bool ObjectFinderApplication::notify(QObject* receiver, QEvent* e) {
     if (eventType == QEvent::KeyPress) {
         auto keyEvent = dynamic_cast<QKeyEvent*>(e);
 
-        //检查是否激活快捷键
+        // Check inspect-mode toggle shortcut
         if (matchesShortcut(keyEvent, activateShortcut) && !keyEvent->isAutoRepeat()) {
             switchFindMode();
             return true;
         }
 
-        //ctrl+c复制焦点控件对象名
+        // Handle shortcuts while inspect mode is active
         if (findObjectMode) {
             const Qt::KeyboardModifiers relevantMask =
                 Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
@@ -1024,7 +999,7 @@ inline bool ObjectFinderApplication::notify(QObject* receiver, QEvent* e) {
 
     const bool handled = QApplication::notify(receiver, e);
 
-    if (findObjectMode && !maskWidget.isNull() && receiver != maskWidget) { //在事件分发完成后同步窗口和悬停状态
+    if (findObjectMode && !maskWidget.isNull() && receiver != maskWidget) { // Sync window and hover state after event dispatch
         if (eventType == QEvent::MouseMove || eventType == QEvent::HoverMove) {
             setFocusWidget();
         } else if (eventType == QEvent::Move || eventType == QEvent::Resize) {
@@ -1099,7 +1074,7 @@ inline void ObjectFinderApplication::attachMaskToWindow(QWidget* hostWindow) con
         if (windowChanged ||
             hostWindow->windowFlags().testFlag(Qt::WindowStaysOnTopHint) ||
             hostWindow->windowFlags().testFlag(Qt::Popup)) {
-            maskWidget->raise(); //Popup或置顶窗口打开/切换时，拉起遮罩层到顶层
+            maskWidget->raise(); // Keep overlay above popup or always-on-top windows
         }
     }
 }
@@ -1107,8 +1082,8 @@ inline void ObjectFinderApplication::attachMaskToWindow(QWidget* hostWindow) con
 inline void ObjectFinderApplication::switchFindMode() {
     findObjectMode = !findObjectMode;
 
-    maskWidget->targetObject = nullptr; //清除焦点对象
-    maskWidget->compareTargetObject = nullptr; //清除比较对象
+    maskWidget->targetObject = nullptr; // Clear target object
+    maskWidget->compareTargetObject = nullptr; // Clear comparison target
     if (findObjectMode) {
         if (QWidget* hostWindow = currentHostWindow()) {
             attachMaskToWindow(hostWindow);
