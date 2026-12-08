@@ -7,6 +7,8 @@
 #include <qpainter.h>
 #include <qevent.h>
 #include <qdatetime.h>
+#include <qmetaobject.h>
+#include <qmath.h>
 
 ObjectFinderMaskWidget::ObjectFinderMaskWidget(QWidget* parent)
     : QWidget(parent)
@@ -24,30 +26,131 @@ ObjectFinderMaskWidget::ObjectFinderMaskWidget(QWidget* parent)
 }
 
 /**
+ * 获取当前绘制设备的DPI缩放比
+ * @return 缩放比（至少为1.0）
+ */
+qreal ObjectFinderMaskWidget::pixelRatio() const {
+    return qMax<qreal>(1.0, devicePixelRatioF());
+}
+
+/**
+ * 创建与DPI适配的1物理像素画笔
+ * @param style 线条样式
+ * @return 1物理像素宽的画笔
+ */
+QPen ObjectFinderMaskWidget::createCosmeticPen(Qt::PenStyle style) const {
+    QPen pen(displayColor);
+    pen.setWidthF(1.0);
+    pen.setCosmetic(true);
+    pen.setStyle(style);
+    return pen;
+}
+
+/**
+ * 将矩形边框坐标对齐到物理像素网格
+ * @param rect 逻辑坐标矩形
+ * @param dpr 设备像素比
+ * @return 对齐后的逻辑坐标矩形
+ */
+QRectF ObjectFinderMaskWidget::alignStrokeRect(const QRectF& rect, qreal dpr) const {
+    const int leftPx = qRound(rect.left() * dpr);
+    const int topPx = qRound(rect.top() * dpr);
+    const int rightPx = qMax(leftPx, qRound(rect.right() * dpr) - 1);
+    const int bottomPx = qMax(topPx, qRound(rect.bottom() * dpr) - 1);
+    return QRectF(static_cast<qreal>(leftPx) / dpr,
+                  static_cast<qreal>(topPx) / dpr,
+                  static_cast<qreal>(rightPx - leftPx) / dpr,
+                  static_cast<qreal>(bottomPx - topPx) / dpr);
+}
+
+/**
+ * 将填充矩形对齐到物理像素网格
+ * @param rect 逻辑坐标矩形
+ * @param dpr 设备像素比
+ * @return 对齐后的逻辑坐标矩形
+ */
+QRectF ObjectFinderMaskWidget::alignFillRect(const QRectF& rect, qreal dpr) const {
+    const int maxW = qRound(static_cast<qreal>(width()) * dpr);
+    const int maxH = qRound(static_cast<qreal>(height()) * dpr);
+    const int wPx = qCeil(rect.width() * dpr);
+    const int hPx = qCeil(rect.height() * dpr);
+    const int leftPx = qBound(0, qRound(rect.left() * dpr), qMax(0, maxW - wPx));
+    const int topPx = qBound(0, qRound(rect.top() * dpr), qMax(0, maxH - hPx));
+    return QRectF(static_cast<qreal>(leftPx) / dpr,
+                  static_cast<qreal>(topPx) / dpr,
+                  static_cast<qreal>(wPx) / dpr,
+                  static_cast<qreal>(hPx) / dpr);
+}
+
+/**
+ * 将线段端点对齐到物理像素网格
+ * @param line 逻辑坐标线段
+ * @param dpr 设备像素比
+ * @return 对齐后的逻辑坐标线段
+ */
+QLineF ObjectFinderMaskWidget::alignLine(const QLineF& line, qreal dpr) const {
+    const int maxX = qMax(0, qRound(static_cast<qreal>(width()) * dpr) - 1);
+    const int maxY = qMax(0, qRound(static_cast<qreal>(height()) * dpr) - 1);
+
+    auto snapX = [dpr, maxX](qreal x) -> qreal {
+        int px = qRound(x * dpr);
+        if (px == maxX + 1) {
+            px = maxX;
+        }
+        return static_cast<qreal>(px) / dpr;
+    };
+    auto snapY = [dpr, maxY](qreal y) -> qreal {
+        int py = qRound(y * dpr);
+        if (py == maxY + 1) {
+            py = maxY;
+        }
+        return static_cast<qreal>(py) / dpr;
+    };
+
+    return QLineF(snapX(line.x1()), snapY(line.y1()), snapX(line.x2()), snapY(line.y2()));
+}
+
+/**
+ * 按物理像素对齐绘制矩形边框
+ * @param painter
+ * @param rect 逻辑坐标矩形
+ * @param dpr 设备像素比
+ */
+void ObjectFinderMaskWidget::drawAlignedRect(QPainter& painter, const QRectF& rect, qreal dpr) const {
+    const QRectF aligned = alignStrokeRect(rect, dpr);
+    if (qFuzzyIsNull(aligned.width()) || qFuzzyIsNull(aligned.height())) {
+        painter.drawLine(aligned.topLeft(), aligned.bottomRight());
+    } else {
+        painter.drawRect(aligned);
+    }
+}
+
+/**
  * 绘制焦点控件信息
  * @param event
  */
 void ObjectFinderMaskWidget::paintEvent(QPaintEvent* event) {
+    Q_UNUSED(event);
     QPainter painter(this);
 
     if (!targetWidget.isNull() && isActiveWindowChild(targetWidget)) {
-
-        painter.setPen(QPen(displayColor, 1, Qt::DotLine)); //用虚线绘制焦点控件位置
+        const qreal dpr = pixelRatio();
+        painter.setPen(createCosmeticPen(Qt::DotLine)); //用1物理像素虚线绘制焦点控件位置
 
         //绘制目标控件相对顶级父控件位置
-        auto widgetTopLeft = targetWidget->mapTo(activeWindow, QPoint(0, 0));
-        auto tagRect = targetWidget->rect();
+        const QPointF widgetTopLeft(targetWidget->mapTo(activeWindow, QPoint(0, 0)));
+        QRectF tagRect(targetWidget->rect());
         tagRect.moveTopLeft(widgetTopLeft);
-        painter.drawRect(tagRect);
+        drawAlignedRect(painter, tagRect, dpr);
 
         //绘制顶级父控件在当前屏幕上的位置
-        auto parentRect = activeWindow->rect();
-        painter.drawRect(parentRect.adjusted(0, 0, -1, -1));
+        const QRectF parentRect(activeWindow->rect());
+        drawAlignedRect(painter, parentRect, dpr);
 
         if (!compareTargetWidget.isNull() && isActiveWindowChild(compareTargetWidget)) {
-            auto compareRect = compareTargetWidget->rect();
-            compareRect.moveTopLeft(compareTargetWidget->mapTo(activeWindow, QPoint(0, 0)));
-            painter.drawRect(compareRect);
+            QRectF compareRect(compareTargetWidget->rect());
+            compareRect.moveTopLeft(QPointF(compareTargetWidget->mapTo(activeWindow, QPoint(0, 0))));
+            drawAlignedRect(painter, compareRect, dpr);
 
             if (compareTargetWidget != targetWidget) { //位置比较
                 if (compareRect.contains(tagRect) || tagRect.contains(compareRect)) { //位置相交
@@ -70,9 +173,9 @@ void ObjectFinderMaskWidget::paintEvent(QPaintEvent* event) {
  * @param r1
  * @param r2
  */
-void ObjectFinderMaskWidget::drawInnerRectDistance(QPainter &painter, const QRect &r1, const QRect &r2) const {
+void ObjectFinderMaskWidget::drawInnerRectDistance(QPainter &painter, const QRectF &r1, const QRectF &r2) const {
 
-    QRect inner, outer;
+    QRectF inner, outer;
     if (r1.contains(r2)) {
         inner = r2;
         outer = r1;
@@ -81,18 +184,18 @@ void ObjectFinderMaskWidget::drawInnerRectDistance(QPainter &painter, const QRec
         outer = r2;
     }
 
-    auto tagCenter = inner.center();
+    const QPointF tagCenter = inner.center();
 
-    auto leftLine = QLine(outer.left(), tagCenter.y(), inner.left(), tagCenter.y());
+    const QLineF leftLine(outer.left(), tagCenter.y(), inner.left(), tagCenter.y());
     drawDistanceLine(painter, leftLine, Qt::Horizontal);
 
-    auto topLine = QLine(tagCenter.x(), outer.top(), tagCenter.x(), inner.top());
+    const QLineF topLine(tagCenter.x(), outer.top(), tagCenter.x(), inner.top());
     drawDistanceLine(painter, topLine, Qt::Vertical);
 
-    auto rightLine = QLine(inner.right(), tagCenter.y(), outer.right(), tagCenter.y());
+    const QLineF rightLine(inner.right(), tagCenter.y(), outer.right(), tagCenter.y());
     drawDistanceLine(painter, rightLine, Qt::Horizontal);
 
-    auto bottomLine = QLine(tagCenter.x(), inner.bottom(), tagCenter.x(), outer.bottom());
+    const QLineF bottomLine(tagCenter.x(), inner.bottom(), tagCenter.x(), outer.bottom());
     drawDistanceLine(painter, bottomLine, Qt::Vertical);
 }
 
@@ -102,64 +205,68 @@ void ObjectFinderMaskWidget::drawInnerRectDistance(QPainter &painter, const QRec
  * @param compare
  * @param target
  */
-void ObjectFinderMaskWidget::drawRectDistance(QPainter &painter, const QRect &compare, const QRect &target) const {
+void ObjectFinderMaskWidget::drawRectDistance(QPainter &painter, const QRectF &compare, const QRectF &target) const {
 
     //测试x轴方向
-    auto baseX1 = compare.left();
-    auto baseX2 = compare.right();
-    auto baseY1 = compare.top();
-    auto baseY2 = compare.bottom();
+    const qreal baseX1 = compare.left();
+    const qreal baseX2 = compare.right();
+    const qreal baseY1 = compare.top();
+    const qreal baseY2 = compare.bottom();
 
-    auto testX1 = target.left();
-    auto testX2 = target.right();
-    auto testY1 = target.top();
-    auto testY2 = target.bottom();
+    const qreal testX1 = target.left();
+    const qreal testX2 = target.right();
+    const qreal testY1 = target.top();
+    const qreal testY2 = target.bottom();
 
-    QLine lineX1, lineX2, lineY1, lineY2;
-    QList<QLine> assistLines; //辅助线
+    QLineF lineX1, lineX2, lineY1, lineY2;
+    QList<QLineF> assistLines; //辅助线
 
     //添加Y方向辅助线
-    const auto& appendAssistLine = [&] (const QPoint& testPoint, const QRect& rect, Qt::Orientation orientation) {
+    const auto appendAssistLine = [&](const QPointF& testPoint, const QRectF& rect, Qt::Orientation orientation) {
         if (orientation == Qt::Horizontal) { //水平辅助线
             if (testPoint.x() > rect.right()) {
-                assistLines.append(QLine(testPoint.x(), testPoint.y(), rect.right(), testPoint.y()));
+                assistLines.append(QLineF(testPoint.x(), testPoint.y(), rect.right(), testPoint.y()));
             } else if (testPoint.x() < rect.left()) {
-                assistLines.append(QLine(testPoint.x(), testPoint.y(), rect.left(), testPoint.y()));
+                assistLines.append(QLineF(testPoint.x(), testPoint.y(), rect.left(), testPoint.y()));
             }
         } else {
             if (testPoint.y() > rect.bottom()) {
-                assistLines.append(QLine(testPoint.x(), testPoint.y(), testPoint.x(), rect.bottom()));
+                assistLines.append(QLineF(testPoint.x(), testPoint.y(), testPoint.x(), rect.bottom()));
             } else if (testPoint.y() < rect.top()) {
-                assistLines.append(QLine(testPoint.x(), testPoint.y(), testPoint.x(), rect.top()));
+                assistLines.append(QLineF(testPoint.x(), testPoint.y(), testPoint.x(), rect.top()));
             }
         }
     };
 
-    if (baseX1 > testX2) { //左边
-        //x设置为两个端点x，y设置为compare中心
-        int y = compare.center().y();
-        lineX1.setLine(testX2, y, baseX1, y);
-        //测试是否需要垂直辅助线
-        appendAssistLine(lineX1.p1(), target, Qt::Vertical);
+    if (baseX1 >= testX2) { //左边
+        if (baseX1 > testX2) {
+            //x设置为两个端点x，y设置为compare中心
+            const qreal y = compare.center().y();
+            lineX1.setLine(testX2, y, baseX1, y);
+            //测试是否需要垂直辅助线
+            appendAssistLine(lineX1.p1(), target, Qt::Vertical);
+        }
 
-    } else if (baseX2 < testX1) { //右边
-        int y = compare.center().y();
-        lineX2.setLine(testX1, y, baseX2, y);
-        //测试是否需要垂直辅助线
-        appendAssistLine(lineX2.p1(), target, Qt::Vertical);
+    } else if (baseX2 <= testX1) { //右边
+        if (baseX2 < testX1) {
+            const qreal y = compare.center().y();
+            lineX2.setLine(testX1, y, baseX2, y);
+            //测试是否需要垂直辅助线
+            appendAssistLine(lineX2.p1(), target, Qt::Vertical);
+        }
 
     } else { //其他情况
 
         //判断左边距离线位置
         if (testX1 < baseX1) { //左端点在左边，y为compare中心
-            int y = compare.center().y();
+            const qreal y = compare.center().y();
             lineX1.setLine(testX1, y, baseX1, y);
 
             //测试是否需要垂直辅助线
             appendAssistLine(lineX1.p1(), target, Qt::Vertical);
 
         } else if (testX1 > baseX1) { //左端点在右边，y为target中心
-            int y = target.center().y();
+            const qreal y = target.center().y();
             lineX1.setLine(baseX1, y, testX1, y);
 
             //测试是否需要垂直辅助线
@@ -169,14 +276,14 @@ void ObjectFinderMaskWidget::drawRectDistance(QPainter &painter, const QRect &co
 
         //判断右边距离线位置，与左边同理
         if (testX2 < baseX2) {
-            int y = target.center().y();
+            const qreal y = target.center().y();
             lineX2.setLine(baseX2, y, testX2, y);
 
             //测试是否需要垂直辅助线
             appendAssistLine(lineX2.p1(), compare, Qt::Vertical);
 
         } else if (testX2 > baseX2) {
-            int y = compare.center().y();
+            const qreal y = compare.center().y();
             lineX2.setLine(testX2, y, baseX2, y);
 
             //测试是否需要垂直辅助线
@@ -185,31 +292,35 @@ void ObjectFinderMaskWidget::drawRectDistance(QPainter &painter, const QRect &co
         } //x2坐标相同，不绘制右边距离
     }
 
-    if (baseY1 > testY2) { //上边
-        //y设置为两个端点y，x设置为compare中心
-        int x = compare.center().x();
-        lineY1.setLine(x, testY2, x, baseY1);
-        //测试是否需要水平辅助线
-        appendAssistLine(lineY1.p1(), target, Qt::Horizontal);
+    if (baseY1 >= testY2) { //上边
+        if (baseY1 > testY2) {
+            //y设置为两个端点y，x设置为compare中心
+            const qreal x = compare.center().x();
+            lineY1.setLine(x, testY2, x, baseY1);
+            //测试是否需要水平辅助线
+            appendAssistLine(lineY1.p1(), target, Qt::Horizontal);
+        }
 
-    } else if (baseY2 < testY1) { //下边
-        int x = compare.center().x();
-        lineY2.setLine(x, testY1, x, baseY2);
-        //测试是否需要水平辅助线
-        appendAssistLine(lineY2.p1(), target, Qt::Horizontal);
+    } else if (baseY2 <= testY1) { //下边
+        if (baseY2 < testY1) {
+            const qreal x = compare.center().x();
+            lineY2.setLine(x, testY1, x, baseY2);
+            //测试是否需要水平辅助线
+            appendAssistLine(lineY2.p1(), target, Qt::Horizontal);
+        }
 
     } else { //其他情况
 
         //判断上边距离线位置
         if (testY1 < baseY1) {
-            int x = compare.center().x();
+            const qreal x = compare.center().x();
             lineY1.setLine(x, testY1, x, baseY1);
 
             //测试是否需要水平辅助线
             appendAssistLine(lineY1.p1(), target, Qt::Horizontal);
 
         } else if (testY1 > baseY1) {
-            int x = target.center().x();
+            const qreal x = target.center().x();
             lineY1.setLine(x, baseY1, x, testY1);
 
             //测试是否需要水平辅助线
@@ -219,14 +330,14 @@ void ObjectFinderMaskWidget::drawRectDistance(QPainter &painter, const QRect &co
 
         //判断下边距离线位置，与上边同理
         if (testY2 < baseY2) {
-            int x = target.center().x();
+            const qreal x = target.center().x();
             lineY2.setLine(x, baseY2, x, testY2);
 
             //测试是否需要水平辅助线
             appendAssistLine(lineY2.p1(), compare, Qt::Horizontal);
 
         } else if (testY2 > baseY2) {
-            int x = compare.center().x();
+            const qreal x = compare.center().x();
             lineY2.setLine(x, testY2, x, baseY2);
 
             //测试是否需要水平辅助线
@@ -251,8 +362,9 @@ void ObjectFinderMaskWidget::drawRectDistance(QPainter &painter, const QRect &co
         drawDistanceLine(painter, lineY2, Qt::Vertical);
     }
 
-    for (const auto& line: assistLines) {
-        painter.drawLine(line);
+    const qreal dpr = pixelRatio();
+    for (const auto& line : assistLines) {
+        painter.drawLine(alignLine(line, dpr));
     }
 }
 
@@ -262,60 +374,74 @@ void ObjectFinderMaskWidget::drawRectDistance(QPainter &painter, const QRect &co
  * @param line
  * @param orientation 垂直线还是水平线
  */
-void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QLine &line, Qt::Orientation orientation) const {
+void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QLineF &line, Qt::Orientation orientation) const {
+    const qreal dpr = pixelRatio();
+    const QLineF drawLine = alignLine(line, dpr);
     //绘制线
-    painter.drawLine(line);
+    painter.drawLine(drawLine);
     //绘制端点
-    bool isHorizontal = orientation == Qt::Horizontal;
+    const bool isHorizontal = orientation == Qt::Horizontal;
     painter.save();
     auto pen = painter.pen();
     pen.setStyle(Qt::SolidLine);
     painter.setPen(pen);
+    const qreal tickHalf = static_cast<qreal>(qMax(1, qRound(3.0 * dpr))) / dpr;
     if (isHorizontal) { //水平线绘制垂直上下3px端点
-        painter.drawLine(line.p1().x(), line.p1().y() - 3, line.p1().x(), line.p1().y() + 3);
-        painter.drawLine(line.p2().x(), line.p2().y() - 3, line.p2().x(), line.p2().y() + 3);
+        painter.drawLine(QLineF(drawLine.p1().x(), drawLine.p1().y() - tickHalf,
+                                drawLine.p1().x(), drawLine.p1().y() + tickHalf));
+        painter.drawLine(QLineF(drawLine.p2().x(), drawLine.p2().y() - tickHalf,
+                                drawLine.p2().x(), drawLine.p2().y() + tickHalf));
     } else {
-        painter.drawLine(line.p1().x() - 3, line.p1().y(), line.p1().x() + 3, line.p1().y());
-        painter.drawLine(line.p2().x() - 3, line.p2().y(), line.p2().x() + 3, line.p2().y());
+        painter.drawLine(QLineF(drawLine.p1().x() - tickHalf, drawLine.p1().y(),
+                                drawLine.p1().x() + tickHalf, drawLine.p1().y()));
+        painter.drawLine(QLineF(drawLine.p2().x() - tickHalf, drawLine.p2().y(),
+                                drawLine.p2().x() + tickHalf, drawLine.p2().y()));
     }
     painter.restore();
     //绘制距离文字
-    int distance = isHorizontal ? qAbs(line.p1().x() - line.p2().x()) : qAbs(line.p1().y() - line.p2().y());
-    auto distanceName = QString::number(distance);
-    auto textRect = fontMetrics().boundingRect(distanceName).adjusted(-2, -2, 2, 2);
+    const int distance = qRound(isHorizontal ? qAbs(line.p1().x() - line.p2().x()) : qAbs(line.p1().y() - line.p2().y()));
+    const auto distanceName = QString::number(distance);
+    const QFontMetricsF fm(font());
+    const qreal padding = 2.0;
+    QRectF textRect(0.0, 0.0,
+                    qMax(fm.boundingRect(distanceName).width(), fm.horizontalAdvance(distanceName)) + padding * 2.0,
+                    qMax(fm.boundingRect(distanceName).height(), fm.height()) + padding * 2.0);
+    const qreal canvasWidth = static_cast<qreal>(this->width());
+    const qreal canvasHeight = static_cast<qreal>(this->height());
 
     if (isHorizontal) { //水平方向上，在线中间绘制
-        auto left = line.center().x() - textRect.width() / 2;
-        left = qMax(left, 0);
-        if (left + textRect.width() > this->width()) { //超出右边界对齐右边
-            textRect.moveRight(this->width());
+        qreal left = drawLine.center().x() - textRect.width() / 2.0;
+        left = qMax<qreal>(left, 0.0);
+        if (left + textRect.width() > canvasWidth) { //超出右边界对齐右边
+            textRect.moveRight(canvasWidth);
         } else {
             textRect.moveLeft(left);
         }
 
-        int centerY = line.p1().y();
-        if (centerY - textRect.height() > 0) { //上方空间足够
+        const qreal centerY = drawLine.p1().y();
+        if (centerY - textRect.height() > 0.0) { //上方空间足够
             textRect.moveBottom(centerY);
         } else {
             textRect.moveTop(centerY);
         }
     } else {
-        auto top = line.center().y() - textRect.height() / 2;
-        top = qMax(top, 0);
-        if (top + textRect.height() > this->height()) { //超出下边界对齐下边
-            textRect.moveBottom(this->height());
+        qreal top = drawLine.center().y() - textRect.height() / 2.0;
+        top = qMax<qreal>(top, 0.0);
+        if (top + textRect.height() > canvasHeight) { //超出下边界对齐下边
+            textRect.moveBottom(canvasHeight);
         } else {
             textRect.moveTop(top);
         }
 
-        int centerX = line.p1().x();
-        if (centerX + textRect.width() < this->width()) { //右边空间足够
+        const qreal centerX = drawLine.p1().x();
+        if (centerX + textRect.width() < canvasWidth) { //右边空间足够
             textRect.moveLeft(centerX);
         } else {
             textRect.moveRight(centerX);
         }
     }
 
+    textRect = alignFillRect(textRect, dpr);
     painter.fillRect(textRect, Qt::gray); //背景灰色
     painter.drawText(textRect, Qt::AlignCenter, distanceName); //区域居中绘制提示信息
 }
@@ -325,18 +451,24 @@ void ObjectFinderMaskWidget::drawDistanceLine(QPainter& painter, const QLine &li
  * @param painter
  * @param tagRect 控件位置
  */
-void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRect &tagRect) const {
-    //绘制对象名和大小信息
+void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRectF &tagRect) const {
+    //绘制对象名、类名和大小信息
     auto name = targetWidget->objectName();
     if (name.isEmpty()) {
         name = "<empty>";
     }
-    auto widgetTopLeft = tagRect.topLeft();
+    const auto* metaObject = targetWidget->metaObject();
+    auto className = metaObject != nullptr ? QString::fromLatin1(metaObject->className()) : QString();
+    if (className.isEmpty()) {
+        className = "<unknown>";
+    }
+    name += QString(" [%1]").arg(className);
+    const QPointF widgetTopLeft = tagRect.topLeft();
 
     //左上角位置和控件大小
-    name += QString("(tl:%1,%2 size:%3x%4)")
-            .arg(widgetTopLeft.x()).arg(widgetTopLeft.y())
-            .arg(tagRect.width()).arg(tagRect.height());
+    name += QString(" (tl:%1,%2 size:%3x%4)")
+            .arg(qRound(widgetTopLeft.x())).arg(qRound(widgetTopLeft.y()))
+            .arg(qRound(tagRect.width())).arg(qRound(tagRect.height()));
 
     //3s内进行了复制，加上一个提示信息
     if (QDateTime::currentMSecsSinceEpoch() - lastCopiedTime < 3000 && lastCopiedTag == targetWidget) {
@@ -344,19 +476,25 @@ void ObjectFinderMaskWidget::drawControlInfo(QPainter& painter, const QRect &tag
     }
 
     //测量绘制提示信息需要的大小，如果超出绘制边界，将其移动到绘制区域内
-    auto nameRect = fontMetrics().boundingRect(name).adjusted(-2, -2, 2, 2);
+    const qreal dpr = pixelRatio();
+    const QFontMetricsF fm(font());
+    const qreal padding = 2.0;
+    QRectF nameRect(0.0, 0.0,
+                    qMax(fm.boundingRect(name).width(), fm.horizontalAdvance(name)) + padding * 2.0,
+                    qMax(fm.boundingRect(name).height(), fm.height()) + padding * 2.0);
+    const qreal canvasWidth = static_cast<qreal>(this->width());
     if (targetWidget == activeWindow) {
-        nameRect.moveTopLeft(widgetTopLeft + QPoint(2, 2));
-    } else if (widgetTopLeft.y() - nameRect.height() > 0) { //检测上方是否有足够空间绘制
+        nameRect.moveTopLeft(widgetTopLeft + QPointF(2.0, 2.0));
+    } else if (widgetTopLeft.y() - nameRect.height() > 0.0) { //检测上方是否有足够空间绘制
         nameRect.moveBottomLeft(widgetTopLeft);
     } else { //上方不够移动到下方绘制
-        nameRect.moveBottomLeft(
-                QPoint(widgetTopLeft.x(), widgetTopLeft.y() + tagRect.height() + nameRect.height()));
+        nameRect.moveTopLeft(QPointF(widgetTopLeft.x(), tagRect.bottom()));
     }
-    if (nameRect.right() > this->width()) { //如果右方没有足够空间绘制，则对齐到控件右边绘制
-        nameRect.moveRight(widgetTopLeft.x());
+    if (nameRect.right() > canvasWidth) { //如果右方没有足够空间绘制，则对齐到控件右边绘制
+        nameRect.moveRight(qMin(tagRect.right(), canvasWidth));
     }
 
+    nameRect = alignFillRect(nameRect, dpr);
     painter.fillRect(nameRect, Qt::gray); //背景灰色
     painter.drawText(nameRect, Qt::AlignCenter, name); //区域居中绘制提示信息
 }

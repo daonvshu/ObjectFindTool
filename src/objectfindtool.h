@@ -3,6 +3,7 @@
 #include <qwidget.h>
 #include <qapplication.h>
 #include <qpointer.h>
+#include <qpen.h>
 
 /**
  * 信息标记控件，用于绘制焦点控件信息的控件
@@ -26,13 +27,25 @@ private:
     friend class ObjectFinderApplication;
 
 private:
-    void drawInnerRectDistance(QPainter& painter, const QRect& r1, const QRect& r2) const;
+    qreal pixelRatio() const;
 
-    void drawRectDistance(QPainter& painter, const QRect& compare, const QRect& target) const;
+    QPen createCosmeticPen(Qt::PenStyle style) const;
 
-    void drawControlInfo(QPainter& painter, const QRect& tagRect) const;
+    QRectF alignStrokeRect(const QRectF& rect, qreal dpr) const;
 
-    void drawDistanceLine(QPainter& painter, const QLine& line, Qt::Orientation orientation) const;
+    QRectF alignFillRect(const QRectF& rect, qreal dpr) const;
+
+    QLineF alignLine(const QLineF& line, qreal dpr) const;
+
+    void drawAlignedRect(QPainter& painter, const QRectF& rect, qreal dpr) const;
+
+    void drawInnerRectDistance(QPainter& painter, const QRectF& r1, const QRectF& r2) const;
+
+    void drawRectDistance(QPainter& painter, const QRectF& compare, const QRectF& target) const;
+
+    void drawControlInfo(QPainter& painter, const QRectF& tagRect) const;
+
+    void drawDistanceLine(QPainter& painter, const QLineF& line, Qt::Orientation orientation) const;
 
     bool isActiveWindowChild(const QPointer<QWidget>& target) const;
 
