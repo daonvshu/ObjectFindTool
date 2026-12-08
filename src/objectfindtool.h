@@ -1,3 +1,56 @@
+/*
+ * ObjectFindTool - Header-only Qt Widgets Inspector
+ *
+ * Version: 1.0.0
+ * Updated: 2026-12-08
+ *
+ * Usage:
+ *   #ifdef QT_DEBUG
+ *   #include "objectfindtool.h"
+ *   #endif
+ *
+ *   int main(int argc, char* argv[]) {
+ *   #ifdef QT_DEBUG
+ *       ObjectFinderApplication a(argc, argv);
+ *       // Optional: customize shortcuts (supports single keys and combinations)
+ *       // a.setShortcut(QKeySequence("Ctrl+Shift+F2"));
+ *       // a.setParentShortcut(QKeySequence("Ctrl+Up"));
+ *   #else
+ *       QApplication a(argc, argv);
+ *   #endif
+ *       ...
+ *       return a.exec();
+ *   }
+ *
+ * Shortcuts:
+ *   - F2 (default) : Toggle inspect mode (configurable via constructor or setShortcut)
+ *   - Ctrl+C       : Copy current target's objectName to clipboard
+ *   - Hold Alt     : Pin current target and measure relative distance to another target
+ *   - Up (default) : Switch target to its parent QLayout or QWidget (configurable via setParentShortcut)
+ *
+ * MIT License
+ *
+ * Copyright (c) 2022 daonvshu
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
 #pragma once
 
 #include <QApplication>
@@ -193,7 +246,7 @@ public:
 
     /**
      * 设置切换到父对象的快捷键（支持单键、单独修饰键与组合键）
-     * @param shortcut 快捷键序列（默认为Shift，传入空QKeySequence可禁用）
+     * @param shortcut 快捷键序列（默认为Up，传入空QKeySequence可禁用）
      */
     void setParentShortcut(const QKeySequence& shortcut);
 
@@ -860,7 +913,7 @@ inline ObjectFinderApplication::ObjectFinderApplication(int& argc, char** argv, 
     : QApplication(argc, argv)
     , findObjectMode(false)
     , activateShortcut(shortcut)
-    , parentSwitchShortcut(Qt::Key_Shift)
+    , parentSwitchShortcut(Qt::Key_Up)
 {
     maskWidget = new ObjectFinderMaskWidget;
     maskWidget->setObjectName("_objectFindTool_MaskWidget");
