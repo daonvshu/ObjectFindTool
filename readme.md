@@ -3,7 +3,7 @@ qt widget's object name find tool
 
 ![image](https://github.com/daonvshu/ObjectFindTool/blob/main/screenshot/p0.gif?raw=true)
 ## How to use
-replace your application with `ObjectFinderApplication`
+Header-only: include `src/objectfindtool.h` (or link the `objectfindtool` CMake `INTERFACE` target) and replace `QApplication` with `ObjectFinderApplication`:
 ```cpp
 #ifdef QT_DEBUG
 #include "src/objectfindtool.h"

@@ -17,17 +17,29 @@ find_package(Qt5 COMPONENTS
         Widgets
         REQUIRED)
 
+add_library(${PROJECT_NAME} INTERFACE)
+
+target_include_directories(${PROJECT_NAME}
+    INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(${PROJECT_NAME}
+    INTERFACE
+        Qt5::Core
+        Qt5::Gui
+        Qt5::Widgets
+)
+
 add_executable(${PROJECT_NAME}-test WIN32
         test/main.cpp
 
         test/widget.h
 
         src/objectfindtool.h
-        src/objectfindtool.cpp
 )
 
 target_link_libraries(${PROJECT_NAME}-test
-    Qt5::Core
-    Qt5::Gui
-    Qt5::Widgets
+    PRIVATE
+        ${PROJECT_NAME}
 )
